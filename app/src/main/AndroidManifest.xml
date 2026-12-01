@@ -53,7 +53,7 @@
         android:usesCleartextTraffic="true">
 
         <activity
-            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -68,14 +68,14 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".FileChooserActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".FileChooserActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- 💵 Money Manager (server wale chart.html ka native version) -->
         <activity
-            android:name=".money.MoneyActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".money.MoneyActivity"
             android:exported="false"
             android:theme="@style/DarkTheme"
             android:windowSoftInputMode="adjustResize" />
@@ -98,7 +98,7 @@
 
         <!-- 🦚 Krishna -->
         <activity
-            android:name=".krishna.KrishnaActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".krishna.KrishnaActivity"
             android:exported="false"
             android:theme="@style/DarkTheme" />
 
@@ -112,23 +112,23 @@
 
         <!-- ═══ File Manager (MyFiles se merge): AIC Disk / HF Bucket / Phone Storage ═══ -->
         <activity
-            android:name=".files.HomeActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".files.HomeActivity"
             android:exported="false"
             android:theme="@style/FilesTheme" />
         <activity
-            android:name=".files.LoginActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".files.LoginActivity"
             android:exported="false"
             android:theme="@style/FilesTheme" />
         <activity
-            android:name=".files.TransfersActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".files.TransfersActivity"
             android:exported="false"
             android:theme="@style/FilesTheme" />
         <activity
-            android:name=".files.BrowserActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".files.BrowserActivity"
             android:exported="false"
             android:theme="@style/FilesTheme" />
         <activity
-            android:name=".files.VaultActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".files.VaultActivity"
             android:exported="false"
             android:theme="@style/FilesTheme" />
         <activity
@@ -176,7 +176,7 @@
 
         <!-- Floating window ke liye file picker / permission ka result lene wali transparent Activity -->
         <activity
-            android:name=".files.OvlProxyActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".files.OvlProxyActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
@@ -200,11 +200,11 @@
 
         <!-- 🛡️ Anti-theft -->
         <activity
-            android:name=".antitheft.TheftActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".antitheft.TheftActivity"
             android:exported="false"
             android:theme="@style/DarkTheme" />
         <activity
-            android:name=".antitheft.TheftFindActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".antitheft.TheftFindActivity"
             android:exported="false"
             android:theme="@style/DarkTheme"
             android:excludeFromRecents="true"

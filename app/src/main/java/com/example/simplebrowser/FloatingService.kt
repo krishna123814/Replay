@@ -146,6 +146,7 @@ class FloatingService : Service() {
             return
         }
         createWindowIfNeeded()
+        try { OrientLock.restore(this) } catch (_: Throwable) { }
 
         // 6 ghante me max ek baar naya version dekho
         if (UpdateChecker.shouldAutoCheck(this)) {
@@ -178,6 +179,18 @@ class FloatingService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    // Phone rotate hone par (portrait <-> landscape): har window/dot ko naye screen size me proportion se set karo
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        handler.postDelayed({
+            try {
+                for (w in windows) w.onRotate()
+                if (layoutMode != 0) applyLayout()
+                bringDotsToFront()
+            } catch (_: Throwable) { }
+        }, 300)
     }
 
     override fun onDestroy() {
@@ -624,6 +637,32 @@ class FloatingService : Service() {
             if (isBrowserShown) applyBrowserParams() else showBrowser()
         }
 
+        // screen size jis par window/dot ki current values set hain (rotate par proportion nikalne ke liye)
+        private var rotW = 0
+        private var rotH = 0
+
+        /** Rotate ke baad: window + dot ko naye screen size ke hisaab se scale karke screen ke andar rakho (maximized auto MATCH_PARENT hai). */
+        fun onRotate() {
+            val m = ctx.resources.displayMetrics
+            val nw = m.widthPixels
+            val nh = m.heightPixels
+            if (rotW <= 0 || rotH <= 0) { rotW = nw; rotH = nh; return }
+            if (nw == rotW && nh == rotH) return
+            val fx = nw.toFloat() / rotW
+            val fy = nh.toFloat() / rotH
+            rotW = nw; rotH = nh
+            normalW = (normalW * fx).toInt().coerceIn(minOf(dp(200), nw), nw)
+            normalH = (normalH * fy).toInt().coerceIn(minOf(dp(160), nh), nh)
+            lastWindowX = (lastWindowX * fx).toInt().coerceIn(-dp(40), maxOf(0, nw - dp(60)))
+            lastWindowY = (lastWindowY * fy).toInt().coerceIn(0, maxOf(0, nh - dp(60)))
+            dotCX = (dotCX * fx).toInt().coerceIn(0, nw)
+            dotCY = (dotCY * fy).toInt().coerceIn(0, nh)
+            dotParams.x = dotCX - dp(20)
+            dotParams.y = dotCY - dp(20)
+            if (isBrowserShown) applyBrowserParams()
+            updateDotLayout()
+        }
+
         /** Layout se pehle wali (saved) jagah/size wapas. */
         fun restoreGeometry() {
             val m = ctx.resources.displayMetrics
@@ -812,6 +851,7 @@ class FloatingService : Service() {
             dotCX = dotCX.coerceIn(0, m.widthPixels)
             dotCY = dotCY.coerceIn(0, m.heightPixels)
 
+            rotW = m.widthPixels; rotH = m.heightPixels
             buildUi()
             setupWindowParams()
             setupControls()
@@ -1889,6 +1929,7 @@ class FloatingService : Service() {
             webView.addJavascriptInterface(BlobDl.Bridge(ctx.applicationContext), BlobDl.BRIDGE_NAME)
             webView.addJavascriptInterface(ShotBridge.Bridge(ctx.applicationContext, webView), ShotBridge.NAME)
             webView.addJavascriptInterface(VideoDetect.Bridge(ctx, true), VideoDetect.BRIDGE_NAME)
+            webView.addJavascriptInterface(OrientLock.Bridge(ctx.applicationContext), OrientLock.NAME)
             webView.setDownloadListener { dlUrl, ua, cd, mime, len ->
                 Downloader.offer(ctx, true, dlUrl, ua, cd, mime, len, webView.url, webView)
             }

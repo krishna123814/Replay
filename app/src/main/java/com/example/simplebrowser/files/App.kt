@@ -17,6 +17,7 @@ class App : Application() {
             } catch (_: Throwable) { }
             prev?.uncaughtException(t, e)
         }
+        try { com.example.simplebrowser.OrientLock.init(this) } catch (_: Throwable) { }   // landscape icon (chart.html) ka setting + lifecycle
         Session.load(this)
         Thumbs.init(this)
         VolumeWatcher.start(this)
