@@ -24,8 +24,21 @@ object TheftLocation {
         android.os.Build.VERSION.SDK_INT < 29 ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    @Suppress("MissingPermission", "DEPRECATION")
+    /** Location band / net band ho to pehle mini-Shizuku se ON karwao (agar boost chalu hai), phir location lo. */
     fun fetch(ctx: Context, looper: Looper, timeoutMs: Long, cb: (Location?) -> Unit) {
+        val app = ctx.applicationContext
+        if (hasPerm(app) && com.example.simplebrowser.shell.TheftBoost.needed(app)) {
+            Thread {
+                try { com.example.simplebrowser.shell.TheftBoost.ensure(app) } catch (_: Throwable) { }
+                fetchNow(app, looper, timeoutMs, cb)
+            }.start()
+        } else {
+            fetchNow(ctx, looper, timeoutMs, cb)
+        }
+    }
+
+    @Suppress("MissingPermission", "DEPRECATION")
+    private fun fetchNow(ctx: Context, looper: Looper, timeoutMs: Long, cb: (Location?) -> Unit) {
         if (!hasPerm(ctx)) { cb(null); return }
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val done = AtomicBoolean(false)

@@ -77,6 +77,11 @@ dependencies {
     // Auto Deploy: SFTP se server par zip bhejne ke liye (JSch ka maintained fork, package com.jcraft.jsch)
     implementation("com.github.mwiede:jsch:0.2.18")
 
+    // Mini-Shizuku (wireless debugging se shell access): any app ko floating window me kholne ke liye
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("com.github.MuntashirAkon:sun-security-android:1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.2")
+
     // File Manager (MyFiles) ke liye
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.viewpager2:viewpager2:1.1.0")
