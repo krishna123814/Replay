@@ -79,7 +79,6 @@ dependencies {
 
     // Mini-Shizuku (wireless debugging se shell access): any app ko floating window me kholne ke liye
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
-    implementation("com.github.MuntashirAkon:sun-security-android:1.1")
     implementation("org.conscrypt:conscrypt-android:2.5.2")
 
     // File Manager (MyFiles) ke liye
