@@ -206,10 +206,10 @@ object ShellCore {
     } catch (_: Throwable) { null }
 
     /** Koi bhi (purana ya naya) server chal raha ho. */
-    fun serverAlive(ctx: Context): Boolean = srvExec(ctx, "ping").let { it == "pong2" || it == "pong3" || it == "pong4" || it == "pong5" || it == "pong6" }
+    fun serverAlive(ctx: Context): Boolean = srvExec(ctx, "ping").let { it == "pong2" || it == "pong3" || it == "pong4" || it == "pong5" || it == "pong6" || it == "pong7" }
 
     /** Naya (latest) server chal raha ho. */
-    fun serverCurrent(ctx: Context): Boolean = srvExec(ctx, "ping") == "pong6"
+    fun serverCurrent(ctx: Context): Boolean = srvExec(ctx, "ping") == "pong7"
 
     /** WRITE_SECURE_SETTINGS nahi mili ho to server se grant karwao (server chal raha ho tab). */
     fun ensureSecureGrant(ctx: Context): String {
@@ -223,7 +223,7 @@ object ShellCore {
     /** adb connected ho tab: persistent shell server start karo (restart tak chalega). */
     fun startServer(ctx: Context): String {
         val ping = srvExec(ctx, "ping")
-        if (ping == "pong6") return "Server pehle se chal raha hai ✅"
+        if (ping == "pong7") return "Server pehle se chal raha hai ✅"
         return try {
             if (!isConnected(ctx)) return if (ping != null) "Purana server chal raha hai: Connect karke dobara Server start dabao" else "Pehle Connect karo"
             if (ping != null) { try { adbExec(ctx, "pkill -f lion_shell") } catch (_: Throwable) { }; Thread.sleep(1000) }

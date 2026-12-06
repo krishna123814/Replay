@@ -77,6 +77,10 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".ram.RamActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity
             android:name=".launcher.LauncherSettingsActivity"
             android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />

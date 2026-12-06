@@ -37,6 +37,8 @@ public class ShellServer {
             "pm grant com.example.simplebrowser ",
             "cmd appops set com.example.simplebrowser ",
             "input keyevent 26",
+            "dumpsys meminfo",
+            "am kill ",
             "settings put global force_fsg_nav_bar ",
             "cmd overlay enable com.android.internal.systemui.navbar.gestural",
             "input keyevent 4",
@@ -91,7 +93,7 @@ public class ShellServer {
             } else if (!allowed(cmd)) {
                 reply = "DENIED: command allow-list me nahi";
             } else if (cmd.equals("ping")) {
-                reply = "pong6";
+                reply = "pong7";
             } else {
                 reply = run(cmd);
             }
