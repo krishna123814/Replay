@@ -20,8 +20,7 @@ class ShellKeepWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
         try {
             if (!TheftBoost.enabled(app)) return Result.success()
             if (!ShellCore.serverAlive(app)) {
-                val ok = ShellCore.isConnected(app) || ShellCore.connect(app).contains("✅")
-                if (ok) ShellCore.startServer(app)
+                ShellCore.connectAndServe(app)
             }
         } catch (_: Throwable) { }
         return Result.success()

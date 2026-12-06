@@ -90,7 +90,10 @@ object ShellCore {
         return try {
             val ok = AdbMgr.get(ctx).pair("127.0.0.1", port, code.trim())
             stopDiscovery()
-            if (ok) "Pairing ho gayi ✅ Ab Connect dabao" else "Pairing fail (code galat ya dialog band ho gaya)"
+            if (ok) {
+                say("Pairing ho gayi ✅ Ab khud connect + server chalu kar raha hoon…")
+                "Pairing ho gayi ✅ " + connectAndServe(ctx)
+            } else "Pairing fail (code galat ya dialog band ho gaya)"
         } catch (e: Throwable) {
             "Pairing error: ${e.message}"
         }
@@ -139,6 +142,32 @@ object ShellCore {
             if (ok && m.isConnected) "Connected ✅" else "Connect nahi hua. Wi-Fi ON hai? Wireless debugging ON hai? Pehle pair kiya?"
         } catch (e: Throwable) {
             "Connect error: ${e.message}"
+        }
+    }
+
+    /**
+     * Ek hi call me: connect -> persistent server start -> freeform ON (sirf pehli baar).
+     * Kuch dabane ki zarurat nahi. Background thread me chalao.
+     */
+    @Synchronized
+    fun connectAndServe(ctx: Context): String {
+        return try {
+            if (serverAlive(ctx)) return "Server pehle se chal raha hai ✅"
+            val c = connect(ctx)
+            if (!isConnected(ctx)) return c
+            say("Connected ✅ Server chalu kar raha hoon…")
+            val sv = startServer(ctx)
+            if (!serverAlive(ctx)) return sv
+            val sp = ctx.applicationContext.getSharedPreferences("shell_prefs", Context.MODE_PRIVATE)
+            var extra = ""
+            if (!sp.getBoolean("freeform_done", false)) {
+                enableFreeform(ctx)
+                sp.edit().putBoolean("freeform_done", true).apply()
+                extra = " Freeform ON ✅"
+            }
+            "Connected + server chalu ✅$extra Ab Wi-Fi/debugging band kar sakte ho (restart tak chalega)"
+        } catch (e: Throwable) {
+            "Auto connect error: ${e.message}"
         }
     }
 

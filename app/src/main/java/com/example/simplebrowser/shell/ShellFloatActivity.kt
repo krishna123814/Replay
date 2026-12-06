@@ -122,7 +122,7 @@ class ShellFloatActivity : AppCompatActivity() {
         })
         header.addView(btn("Connect (Wireless debugging ON + Wi-Fi)") {
             setStatus("Connect ho raha hai…")
-            bg { ShellCore.connect(applicationContext) }
+            bg { ShellCore.connectAndServe(applicationContext) }
         })
         header.addView(btn("Freeform windows ON (ek baar)") {
             setStatus("Settings badal raha hoon…")
@@ -185,6 +185,15 @@ class ShellFloatActivity : AppCompatActivity() {
         }.start()
         ShellKeepWorker.schedule(applicationContext)
         refreshState()
+        // Screen khulte hi khud koshish: server nahi chal raha to connect + server start
+        Thread {
+            try {
+                if (!ShellCore.serverAlive(applicationContext) && Build.VERSION.SDK_INT >= 30) {
+                    val r = ShellCore.connectAndServe(applicationContext)
+                    runOnUiThread { setStatus(r) }
+                }
+            } catch (_: Throwable) { }
+        }.start()
     }
 
     private fun ensureNotifPermission() {
