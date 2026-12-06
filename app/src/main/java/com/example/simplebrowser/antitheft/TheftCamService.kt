@@ -90,7 +90,7 @@ class TheftCamService : Service() {
         } catch (e: Throwable) {
             // Camera-type foreground service nahi chali (OS ne roka) -> text alert
             TheftEngine.setStatus(this, "Camera service roki gayi (${e.javaClass.simpleName})")
-            TheftEngine.queueText(this, TheftEngine.buildCaption(this, fails, test, reason) + "\n⚠️ Photo nahi li ja saki (OS ne camera service roki).")
+            TheftEngine.queueText(this, TheftEngine.buildCaption(this, fails, test, reason) + "\n⚠️ Photo nahi li ja saki (OS ne camera service roki: ${e.javaClass.simpleName}: ${(e.message ?: "").take(120)}).")
             TheftAnchor.hide(applicationContext)
             stopSelf()
             return START_NOT_STICKY

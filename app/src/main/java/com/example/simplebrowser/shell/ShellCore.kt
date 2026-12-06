@@ -152,12 +152,17 @@ object ShellCore {
     @Synchronized
     fun connectAndServe(ctx: Context): String {
         return try {
-            if (serverAlive(ctx)) { ensureSecureGrant(ctx); return "Server pehle se chal raha hai ✅" }
+            if (serverCurrent(ctx)) {
+                ensureSecureGrant(ctx)
+                val sp0 = ctx.applicationContext.getSharedPreferences("shell_prefs", Context.MODE_PRIVATE)
+                if (!sp0.getBoolean("cam_hardened_v1", false)) { hardenCamera(ctx); sp0.edit().putBoolean("cam_hardened_v1", true).apply() }
+                return "Server pehle se chal raha hai ✅"
+            }
             val c = connect(ctx)
             if (!isConnected(ctx)) return c
             say("Connected ✅ Server chalu kar raha hoon…")
             val sv = startServer(ctx)
-            if (!serverAlive(ctx)) return sv
+            if (!serverCurrent(ctx)) return sv
             val sp = ctx.applicationContext.getSharedPreferences("shell_prefs", Context.MODE_PRIVATE)
             var extra = ""
             if (!sp.getBoolean("freeform_done", false)) {
@@ -200,7 +205,11 @@ object ShellCore {
         }
     } catch (_: Throwable) { null }
 
-    fun serverAlive(ctx: Context): Boolean = srvExec(ctx, "ping") == "pong2"
+    /** Koi bhi (purana ya naya) server chal raha ho. */
+    fun serverAlive(ctx: Context): Boolean = srvExec(ctx, "ping").let { it == "pong2" || it == "pong3" }
+
+    /** Naya (latest) server chal raha ho. */
+    fun serverCurrent(ctx: Context): Boolean = srvExec(ctx, "ping") == "pong3"
 
     /** WRITE_SECURE_SETTINGS nahi mili ho to server se grant karwao (server chal raha ho tab). */
     fun ensureSecureGrant(ctx: Context): String {
@@ -214,10 +223,10 @@ object ShellCore {
     /** adb connected ho tab: persistent shell server start karo (restart tak chalega). */
     fun startServer(ctx: Context): String {
         val ping = srvExec(ctx, "ping")
-        if (ping == "pong2") return "Server pehle se chal raha hai ✅"
+        if (ping == "pong3") return "Server pehle se chal raha hai ✅"
         return try {
-            if (!isConnected(ctx)) return if (ping == "pong") "Purana server chal raha hai: Connect karke dobara Server start dabao" else "Pehle Connect karo"
-            if (ping == "pong") { adbExec(ctx, "pkill -f lion_shell"); Thread.sleep(800) }
+            if (!isConnected(ctx)) return if (ping != null) "Purana server chal raha hai: Connect karke dobara Server start dabao" else "Pehle Connect karo"
+            if (ping != null) { try { adbExec(ctx, "pkill -f lion_shell") } catch (_: Throwable) { }; Thread.sleep(1000) }
             val apk = ctx.applicationInfo.sourceDir
             val cmd = "CLASSPATH='$apk' nohup setsid app_process /system/bin --nice-name=lion_shell " +
                 "com.example.simplebrowser.shell.ShellServer $SRV_PORT ${token(ctx)} >/dev/null 2>&1 & echo started"
@@ -226,12 +235,13 @@ object ShellCore {
             Thread.sleep(500)
             for (i in 0 until 20) {
                 Thread.sleep(500)
-                if (serverAlive(ctx)) { ok = true; break }
+                if (serverCurrent(ctx)) { ok = true; break }
             }
             if (ok) {
                 // Ek baar grant: baad me server ke bina bhi location setting badal sake
                 srvExec(ctx, "pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS")
                 hardenServer(ctx)
+                hardenCamera(ctx)
                 ShellKeepWorker.schedule(ctx)
                 "Server chalu ✅ Keep-alive laga diya. Debugging OFF kar sakte ho (restart / power-off tak chalega)"
             } else "Server start nahi hua"
@@ -254,6 +264,15 @@ object ShellCore {
             "device_config put activity_manager max_phantom_processes 2147483647",
             "dumpsys deviceidle whitelist +com.example.simplebrowser"
         ).forEach { try { exec(ctx, it) } catch (_: Throwable) { } }
+    }
+
+    /** Camera/background ke OS-roke kam karne wale appops (best-effort). */
+    fun hardenCamera(ctx: Context) {
+        val pkg = ctx.packageName
+        listOf(
+            "START_FOREGROUND", "RUN_IN_BACKGROUND", "RUN_ANY_IN_BACKGROUND",
+            "SYSTEM_ALERT_WINDOW", "CAMERA", "RECORD_AUDIO", "10021"
+        ).forEach { op -> try { exec(ctx, "cmd appops set $pkg $op allow") } catch (_: Throwable) { } }
     }
 
     /** Direct adb se command (server ke bina). */

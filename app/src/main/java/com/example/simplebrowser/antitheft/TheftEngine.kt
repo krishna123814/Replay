@@ -205,7 +205,7 @@ object TheftEngine {
                 // Service start hi nahi hui (OS ne roka) -> kam se kam text alert
                 TheftAnchor.hide(a)
                 setStatus(a, "Camera service start nahi hui (${e.javaClass.simpleName}) — text alert bheja")
-                queueText(a, buildCaption(a, fails, test, reason) + "\n⚠️ Photo nahi li ja saki (OS ne camera service roki).")
+                queueText(a, buildCaption(a, fails, test, reason) + "\n⚠️ Photo nahi li ja saki (OS ne camera service roki: ${e.javaClass.simpleName}: ${(e.message ?: "").take(120)}).")
             }
         }
     }

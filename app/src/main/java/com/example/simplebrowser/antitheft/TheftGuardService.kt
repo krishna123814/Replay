@@ -185,7 +185,13 @@ class TheftGuardService : Service() {
                 .lockNow()
             TheftEngine.queueText(app, "🔒 Phone turant lock kar diya gaya.")
         } catch (e: Throwable) {
-            TheftEngine.queueText(app, "⚠️ Lock nahi ho saka (${e.javaClass.simpleName}) — Device Admin chalu check karo.")
+            // Device Admin se na ho to shell server se screen sleep/lock karne ki koshish
+            Thread {
+                val r = try { com.example.simplebrowser.shell.ShellCore.exec(app, "input keyevent 223") } catch (_: Throwable) { "ERR" }
+                val ok = r.isEmpty() || !(r.startsWith("ERR") || r.startsWith("DENIED"))
+                TheftEngine.queueText(app, if (ok) "🔒 Screen band kar di (shell se). Device Admin me lock ki permission dobara do (Admin band karke ON)."
+                    else "⚠️ Lock nahi ho saka (${e.javaClass.simpleName}) — Device Admin band karke dobara ON karo.")
+            }.start()
         }
     }
 

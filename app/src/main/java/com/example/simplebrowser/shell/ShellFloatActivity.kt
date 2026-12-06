@@ -188,7 +188,7 @@ class ShellFloatActivity : AppCompatActivity() {
         // Screen khulte hi khud koshish: server nahi chal raha to connect + server start
         Thread {
             try {
-                if (!ShellCore.serverAlive(applicationContext) && Build.VERSION.SDK_INT >= 30) {
+                if (!ShellCore.serverCurrent(applicationContext) && Build.VERSION.SDK_INT >= 30) {
                     val r = ShellCore.connectAndServe(applicationContext)
                     runOnUiThread { setStatus(r) }
                 }

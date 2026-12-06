@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Anti-theft: sirf "galat password dekho" policy. Lock/wipe/password-rules jaisi koi power nahi maangte. -->
+<!-- Anti-theft: sirf "galat password dekho" policy. Galat password dekhne + turant screen lock (force-lock). -->
 <device-admin xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-policies>
         <watch-login />
+        <force-lock />
     </uses-policies>
 </device-admin>

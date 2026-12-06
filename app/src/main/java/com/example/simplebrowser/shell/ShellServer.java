@@ -35,6 +35,9 @@ public class ShellServer {
             "settings put global development_settings_enabled ",
             "settings put secure location_mode ",
             "pm grant com.example.simplebrowser ",
+            "cmd appops set com.example.simplebrowser ",
+            "input keyevent 26",
+            "input keyevent 223",
             "am start ",
             "settings put global adb_allowed_connection_time ",
             "settings put global settings_enable_monitor_phantom_procs ",
@@ -82,7 +85,7 @@ public class ShellServer {
             } else if (!allowed(cmd)) {
                 reply = "DENIED: command allow-list me nahi";
             } else if (cmd.equals("ping")) {
-                reply = "pong2";
+                reply = "pong3";
             } else {
                 reply = run(cmd);
             }
