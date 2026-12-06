@@ -25,6 +25,7 @@ label{font-size:12px;color:#9598a1}
 #fab{position:fixed;right:16px;bottom:18px;width:56px;height:56px;border-radius:28px;font-size:28px;background:#2962ff;z-index:4}
 #sheet,#lock{position:fixed;inset:0;background:#131722;z-index:9;overflow:auto;padding:14px;display:none}
 #lock{z-index:20;text-align:center;padding-top:25vh}
+.line{display:flex;align-items:center;gap:10px}.no{font-weight:700;color:#fff;min-width:22px}
 .empty{text-align:center;color:#787b86;padding:36px 10px}
 </style></head><body>
 <header><div class="top"><h1>🧘 Myself</h1><button onclick="sync()">⟳</button><button onclick="settings()">⚙</button></div><div class="mut" id="st"></div><div class="tabs" id="tabs"></div></header>
@@ -36,7 +37,7 @@ label{font-size:12px;color:#9598a1}
 var N = window.LionMe || { load:function(){try{return localStorage.me||''}catch(e){return ''}}, save:function(s){try{localStorage.me=s}catch(e){}return true}, exportData:function(){}, importData:function(){}, http:null };
 var BASE = [['q','💪 Quality'],['k','🔧 Kamiya'],['g','🎯 Goals'],['n','📝 Notes']];
 var MOOD = ['😞','😕','😐','🙂','🔥'];
-var tab = 'home', query = '', view = null, broken = false;
+var tab = 'q', query = '', view = null, broken = false;
 function blank(){ return {v:1, items:[], journal:[], cats:[], pin:''}; }
 function parse(s){ var d = JSON.parse(s); if(!d || !Array.isArray(d.items)) throw 1; var o = Object.assign(blank(), d);
   o.items.forEach(function(x){ x.id=String(x.id).replace(/[^a-z0-9]/gi,''); x.steps=x.steps||[]; x.days=x.days||{}; x.hist=x.hist||[]; x.level=+x.level||1; x.target=+x.target||10; });
@@ -90,121 +91,56 @@ function item(id){ return db.items.filter(function(x){return x.id===id})[0]; }
 function go(t){ tab=t; query=''; render(); window.scrollTo(0,0); }
 
 function render(){
-  var tabs=[['home','🏠 Home']].concat(cats(),[['j','📔 Journal'],['w','🏆 Jeet']]);
-  $('tabs').innerHTML = tabs.map(function(t){return '<button class="'+(t[0]===tab?'on':'')+'" onclick="go(\''+t[0]+'\')">'+esc(t[1])+'</button>'}).join('');
-  var h='';
-  if(broken) h+='<div class="card" style="border-color:#ef5350">⚠️ Data file kharab hai. Save band hai taaki purana data na mite.</div>';
-  if(tab==='home') h+=home();
-  else if(tab==='j') h+=journal();
-  else { h+='<input id="q" placeholder="🔍 Search" value="'+esc(query)+'" oninput="query=this.value;fill()"><div id="list"></div>'; }
-  $('main').innerHTML=h; if($('list')) fill();
-  $('fab').style.display = tab==='w' ? 'none' : 'block';
+  if(!cats().some(function(c){return c[0]===tab})) tab='q';
+  $('tabs').innerHTML = cats().map(function(c){return '<button class="'+(c[0]===tab?'on':'')+'" onclick="go(\''+c[0]+'\')">'+esc(c[1])+'</button>'}).join('');
+  var a=list(tab);
+  $('main').innerHTML=(broken?'<div class="card" style="border-color:#ef5350">⚠️ Data file kharab hai. Save band hai taaki purana data na mite.</div>':'')+
+    (a.length ? a.map(function(x,i){ return '<div class="card line" onclick="detail(\''+x.id+'\')"><span class="no">'+(i+1)+'.</span><span class="t sp">'+esc(x.title)+'</span></div>'; }).join('')
+              : '<div class="empty">+ dabao aur likho</div>');
 }
-function fill(){
-  var q=query.toLowerCase(), order={h:0,m:1,l:2};
-  var a=db.items.filter(function(x){ return (tab==='w' ? x.won : (!x.won && x.cat===tab)) && (x.title+' '+x.text).toLowerCase().indexOf(q)>=0; });
-  a.sort(function(x,y){ return (y.pin?1:0)-(x.pin?1:0) || order[x.pri]-order[y.pri]; });
-  $('list').innerHTML = a.length ? a.map(card).join('') : '<div class="empty">'+(tab==='w'?'Jo cheez jeet loge wo yahan aayegi.':'Abhi kuch nahi. + dabao aur likho.')+'</div>';
-}
-function card(x){
-  var done=x.days[ago(0)], pct=Math.min(100,Math.round(x.level/x.target*100));
-  return '<div class="card" onclick="detail(\''+x.id+'\')"><div class="row"><span class="t sp">'+(x.pin?'📌 ':'')+esc(x.title)+'</span>'+
-   (x.pri==='h'?'<span class="chip h">Zaroori</span>':x.pri==='m'?'<span class="chip m">Medium</span>':'')+'</div>'+
-   '<div class="mut">'+esc(catName(x.cat))+' · Level '+x.level+'/'+x.target+' · 🔥 '+streak(x.days)+' din</div><div class="bar"><i style="width:'+pct+'%"></i></div>'+
-   (x.won?'<span class="chip">🏆 '+esc(x.won)+'</span>':'<button class="'+(done?'ok':'pri')+'" onclick="event.stopPropagation();mark(\''+x.id+'\')">'+(done?'✅ Aaj kaam kiya':'Aaj is par kaam kiya?')+'</button>')+'</div>';
-}
-function home(){
-  var live=db.items.filter(function(x){return !x.won}), t=ago(0);
-  var done=live.filter(function(x){return x.days[t]}).length, all={};
-  db.items.forEach(function(x){ Object.keys(x.days).forEach(function(d){all[d]=1}) });
-  function count(c){ return live.filter(function(x){return x.cat===c}).length; }
-  var h='<div class="grid"><div class="card"><div class="big">'+done+'/'+live.length+'</div><div class="mut">Aaj kaam kiya</div></div>'+
-   '<div class="card"><div class="big">🔥 '+streak(all)+'</div><div class="mut">Din lagatar</div></div>'+
-   '<div class="card" onclick="go(\'q\')"><div class="big">'+count('q')+'</div><div class="mut">💪 Quality</div></div>'+
-   '<div class="card" onclick="go(\'k\')"><div class="big">'+count('k')+'</div><div class="mut">🔧 Kamiya</div></div></div>';
-  var hm=''; for(var i=27;i>=0;i--) hm+='<i class="'+(all[ago(i)]?'on':'')+'"></i>';
-  h+='<div class="card"><b>Pichhle 28 din</b><div class="heat">'+hm+'</div></div>';
-  var w=0; for(var k=0;k<7;k++) live.forEach(function(x){ if(x.days[ago(k)]) w++; });
-  h+='<div class="card"><b>Is hafte:</b> '+w+' baar kaam · 🏆 '+db.items.filter(function(x){return x.won}).length+' jeet</div>';
-  var pend=live.filter(function(x){return !x.days[t]}).sort(function(a,b){ var o={h:0,m:1,l:2}; return o[a.pri]-o[b.pri]; });
-  h+='<h3 style="margin:12px 0 8px">Aaj baaki</h3>'+(pend.length?pend.map(card).join(''):'<div class="empty">'+(live.length?'🎉 Aaj sab ho gaya':'+ dabakar apni pehli quality ya kami likho')+'</div>');
-  return h;
-}
-function journal(){
-  var a=db.journal.slice().sort(function(x,y){return y.date.localeCompare(x.date)||y.id.localeCompare(x.id)});
-  var m=''; for(var i=13;i>=0;i--){ var d=ago(i), e=a.filter(function(x){return x.date===d})[0]; m+='<span>'+(e?MOOD[e.mood]||'😐':'·')+'</span>'; }
-  return '<div class="card"><b>Mood (14 din)</b><div class="row" style="justify-content:space-between;margin-top:6px">'+m+'</div></div>'+
-   (a.length?a.map(function(x){ return '<div class="card" onclick="jedit(\''+x.id+'\')"><div class="row"><b class="sp">'+esc(x.date)+'</b><span>'+(MOOD[x.mood]||'')+'</span></div>'+
-    (x.good?'<div class="pre">✅ '+esc(x.good)+'</div>':'')+(x.bad?'<div class="pre">⚠️ '+esc(x.bad)+'</div>':'')+(x.next?'<div class="pre">➡️ '+esc(x.next)+'</div>':'')+'</div>'}).join('')
-    :'<div class="empty">+ dabakar aaj ka hisaab likho</div>');
-}
-function open_(h,v){ view=v; $('sheet').innerHTML=h; $('sheet').style.display='block'; $('sheet').scrollTop=0; }
+// number wise: jo pehle banaya wo pehle (id me banne ka time hota hai)
+function list(c){ return db.items.filter(function(x){return x.cat===c}).sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0}); }
+function open_(h,v){ view=v; $('sheet').innerHTML=h; $('sheet').style.display='block'; }
 function close_(){ view=null; $('sheet').style.display='none'; render(); }
-function head(t){ return '<div class="row" style="margin-bottom:12px"><button onclick="close_()">←</button><h2 class="sp">'+esc(t)+'</h2></div>'; }
-function opt(v,l,s){ return '<option value="'+v+'"'+(v===s?' selected':'')+'>'+esc(l)+'</option>'; }
-function add(){ if(tab==='j') jedit(); else edit(); }
-function edit(id){
-  var x=id?item(id):{cat:(tab==='home'||tab==='w')?'q':tab,title:'',text:'',level:1,target:10,pri:'m'};
-  open_(head(id?'Badlo':'Naya likho')+
-   '<label>Category</label><select id="ec">'+cats().map(function(c){return opt(c[0],c[1],x.cat)}).join('')+'</select>'+
-   '<label>Naam</label><input id="et" value="'+esc(x.title)+'" placeholder="jaise Discipline, Gussa">'+
-   '<label>Detail (kyun, kab hota hai, kya karunga)</label><textarea id="ex">'+esc(x.text)+'</textarea>'+
-   '<label>Abhi ka level: <b id="lv">'+x.level+'</b></label><input type="range" min="1" max="10" id="el" value="'+x.level+'" oninput="$(\'lv\').textContent=this.value">'+
-   '<label>Target level: <b id="tv">'+x.target+'</b></label><input type="range" min="1" max="10" id="eg" value="'+x.target+'" oninput="$(\'tv\').textContent=this.value">'+
-   '<label>Priority</label><select id="ep">'+opt('h','Zaroori',x.pri)+opt('m','Medium',x.pri)+opt('l','Aaram se',x.pri)+'</select>'+
-   '<button class="pri" style="width:100%" onclick="put(\''+(id||'')+'\')">💾 Save</button>', {back:id?function(){detail(id)}:null});
+function head(t,back){ return '<div class="row" style="margin-bottom:12px;flex-wrap:nowrap"><button onclick="'+(back||'close_()')+'">←</button><h2 class="sp" style="word-break:break-word">'+esc(t)+'</h2></div>'; }
+function add(){
+  open_(head('Naya likho')+'<input id="et" placeholder="Naam"><button class="pri" style="width:100%" onclick="put(\'\')">💾 Save</button>', {});
+  $('et').focus();
+}
+function rename(id){
+  open_(head('Naam badlo',"detail('"+id+"')")+'<input id="et" value="'+esc(item(id).title)+'"><button class="pri" style="width:100%" onclick="put(\''+id+'\')">💾 Save</button>', {back:function(){detail(id)}});
 }
 function put(id){
   var title=$('et').value.trim(); if(!title){ alert('Naam likho'); return; }
-  var x=id?item(id):{id:uid(),days:{},steps:[],hist:[],created:ago(0)};
-  var lv=+$('el').value; if(!id || x.level!==lv) x.hist.push({d:ago(0),l:lv});
-  x.cat=$('ec').value; x.title=title; x.text=$('ex').value; x.level=lv; x.target=+$('eg').value; x.pri=$('ep').value;
-  if(!id) db.items.push(x); save(); if(id) detail(id); else { tab=x.cat; close_(); }
+  if(id){ item(id).title=title; save(); detail(id); return; }
+  db.items.push({id:uid(),cat:tab,title:title,text:'',level:1,target:10,pri:'m',days:{},steps:[],hist:[],created:ago(0)}); save(); close_();
 }
-function detail(id){
+function detail(id,ed){
   var x=item(id); if(!x) return close_();
-  var hm=''; for(var i=27;i>=0;i--) hm+='<i class="'+(x.days[ago(i)]?'on':'')+'"></i>';
-  var notes=Object.keys(x.days).sort().reverse().filter(function(d){return typeof x.days[d]==='string'});
-  open_(head(x.title)+'<div class="card"><div class="mut">'+esc(catName(x.cat))+' · shuru '+esc(x.created)+'</div>'+(x.text?'<div class="pre">'+esc(x.text)+'</div>':'')+
-   '<div class="bar"><i style="width:'+Math.min(100,x.level/x.target*100)+'%"></i></div><div class="row"><button onclick="lvl(\''+id+'\',-1)">−</button><span class="sp" style="text-align:center">Level '+x.level+'/'+x.target+'</span><button onclick="lvl(\''+id+'\',1)">+</button></div>'+
-   (x.hist.length?'<div class="mut" style="margin-top:6px">Safar: '+x.hist.slice(-8).map(function(h){return esc(h.l)}).join(' → ')+'</div>':'')+'</div>'+
-   '<div class="card"><b>🔥 '+streak(x.days)+' din lagatar · kul '+Object.keys(x.days).length+' din</b><div class="heat">'+hm+'</div>'+
-   '<textarea id="dn" placeholder="Aaj kya kiya? (optional)" style="margin-top:10px">'+esc(typeof x.days[ago(0)]==='string'?x.days[ago(0)]:'')+'</textarea>'+
-   '<div class="row"><button class="ok sp" onclick="note(\''+id+'\')">✅ Aaj ka save</button>'+(x.days[ago(0)]?'<button onclick="unmark(\''+id+'\')">Aaj ka hatao</button>':'')+'</div></div>'+
-   '<div class="card"><b>📋 Action steps</b>'+x.steps.map(function(s,i){return '<div class="row" style="margin-top:8px;flex-wrap:nowrap"><input type="checkbox"'+(s.ok?' checked':'')+' onchange="step(\''+id+'\','+i+')"><span class="sp" style="word-break:break-word">'+esc(s.t)+'</span><button onclick="delStep(\''+id+'\','+i+')">✕</button></div>'}).join('')+
-   '<div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="ns" placeholder="Naya step" style="margin:0"><button class="pri" onclick="addStep(\''+id+'\')">+</button></div></div>'+
-   (notes.length?'<div class="card"><b>📜 History</b>'+notes.slice(0,30).map(function(d){return '<div class="pre"><span class="mut">'+esc(d)+'</span> '+esc(x.days[d])+'</div>'}).join('')+'</div>':'')+
-   '<div class="row"><button onclick="edit(\''+id+'\')">✏️ Badlo</button><button onclick="flag(\''+id+'\',\'pin\')">'+(x.pin?'Unpin':'📌 Pin')+'</button><button class="ok" onclick="flag(\''+id+'\',\'won\')">'+(x.won?'↩ Wapas lao':'🏆 Jeet liya')+'</button><button class="bad" onclick="del(\''+id+'\')">🗑 Delete</button></div>', {});
+  var rows=x.steps.map(function(s,i){
+    if(i===ed) return '<div class="card line"><span class="no">'+(i+1)+'.</span><input id="hv" class="sp" style="margin:0" value="'+esc(s.t)+'"><button class="pri" onclick="saveHead(\''+id+'\','+i+')">✓</button></div>';
+    return '<div class="card line"><span class="no">'+(i+1)+'.</span><span class="sp pre" style="margin:0" onclick="detail(\''+id+'\','+i+')">'+esc(s.t)+'</span><button onclick="delHead(\''+id+'\','+i+')">✕</button></div>';
+  }).join('');
+  open_(head(x.title)+(x.text?'<div class="card pre">'+esc(x.text)+'</div>':'')+rows+
+    '<div class="row" style="flex-wrap:nowrap;margin:12px 0"><input id="nh" class="sp" style="margin:0" placeholder="Nayi heading"><button class="pri" onclick="addHead(\''+id+'\')">+ Add</button></div>'+
+    '<div class="row"><button onclick="rename(\''+id+'\')">✏️ Naam badlo</button><button class="bad" onclick="del(\''+id+'\')">🗑 Delete</button></div>', {});
 }
-function mark(id){ var x=item(id), t=ago(0); if(!x.days[t]) x.days[t]=1; else if(x.days[t]===1) delete x.days[t]; else { detail(id); return; } save(); render(); }
-function note(id){ var x=item(id); x.days[ago(0)]=$('dn').value.trim()||1; save(); detail(id); }
-function unmark(id){ if(!confirm('Aaj ka mark aur note hatayein?')) return; delete item(id).days[ago(0)]; save(); detail(id); }
-function lvl(id,n){ var x=item(id), v=Math.max(1,Math.min(10,x.level+n)); if(v===x.level) return; x.level=v; var l=x.hist[x.hist.length-1]; if(l&&l.d===ago(0)) l.l=v; else x.hist.push({d:ago(0),l:v}); save(); detail(id); }
-function addStep(id){ var v=$('ns').value.trim(); if(!v) return; item(id).steps.push({t:v,ok:false}); save(); detail(id); }
-function step(id,i){ var s=item(id).steps[i]; s.ok=!s.ok; save(); }
-function delStep(id,i){ if(!confirm('Step hatayein?')) return; item(id).steps.splice(i,1); save(); detail(id); }
-function flag(id,k){ var x=item(id); if(x[k]) delete x[k]; else x[k]=k==='won'?ago(0):1; save(); detail(id); }
+function addHead(id){ var v=$('nh').value.trim(); if(!v) return; item(id).steps.push({t:v,ok:false}); save(); detail(id); }
+function saveHead(id,i){ var v=$('hv').value.trim(); if(!v) return; item(id).steps[i].t=v; save(); detail(id); }
+function delHead(id,i){ if(!confirm('Ye heading hatayein?')) return; item(id).steps.splice(i,1); save(); detail(id); }
 function del(id){ if(!confirm('Pakka delete? Wapas nahi aayega.')) return; db.items=db.items.filter(function(x){return x.id!==id}); save(); close_(); }
-function jedit(id){
-  var x=id?db.journal.filter(function(e){return e.id===id})[0]:{date:ago(0),mood:2,good:'',bad:'',next:''};
-  open_(head('📔 Journal')+'<label>Date</label><input type="date" id="jd" value="'+esc(x.date)+'"><label>Mood</label><select id="jm">'+MOOD.map(function(m,i){return opt(String(i),m,String(x.mood))}).join('')+'</select>'+
-   '<label>✅ Aaj kya achha kiya</label><textarea id="jg">'+esc(x.good)+'</textarea><label>⚠️ Kahan galti hui</label><textarea id="jb">'+esc(x.bad)+'</textarea><label>➡️ Kal kya sudharunga</label><textarea id="jn">'+esc(x.next)+'</textarea>'+
-   '<div class="row"><button class="pri sp" onclick="jput(\''+(id||'')+'\')">💾 Save</button>'+(id?'<button class="bad" onclick="jdel(\''+id+'\')">🗑</button>':'')+'</div>', {});
-}
-function jput(id){ var x=id?db.journal.filter(function(e){return e.id===id})[0]:{id:uid()}; x.date=$('jd').value||ago(0); x.mood=+$('jm').value; x.good=$('jg').value.trim(); x.bad=$('jb').value.trim(); x.next=$('jn').value.trim(); if(!id) db.journal.push(x); save(); close_(); }
-function jdel(id){ if(!confirm('Delete?')) return; db.journal=db.journal.filter(function(e){return e.id!==id}); save(); close_(); }
 function settings(){
   open_(head('⚙ Settings')+'<div class="card"><b>Apni category</b>'+db.cats.map(function(c){return '<div class="row" style="margin-top:8px"><span class="sp">'+esc(c.name)+'</span><button class="bad" onclick="delCat(\''+c.id+'\')">✕</button></div>'}).join('')+'<input id="cn" placeholder="jaise Health, Trading" style="margin-top:8px"><button class="pri" onclick="addCat()">+ Add</button></div>'+
    '<div class="card"><b>🔒 PIN lock</b><div class="mut">'+(db.pin?'PIN laga hai. Khali save karoge to hat jayega.':'Koi PIN nahi.')+'</div><input id="np" type="password" inputmode="numeric" placeholder="Naya PIN (4+ ank)"><button class="pri" onclick="setPin()">Save PIN</button></div>'+
    '<div class="card"><b>💾 Backup</b><div class="mut">Data phone aur aapke server dono par. Backup file me PIN nahi jata, aur file locked nahi hoti.</div><div class="row" style="margin-top:8px"><button class="ok" onclick="backup()">⬇ Export</button><button onclick="N.importData()">⬆ Import</button></div></div>', {});
 }
 function addCat(){ var v=$('cn').value.trim(); if(!v) return; db.cats.push({id:'c'+uid(),name:v}); save(); settings(); }
-function delCat(id){ if(!confirm('Category hatayein? Iski cheezein Notes me chali jayengi.')) return; db.items.forEach(function(x){ if(x.cat===id) x.cat='n'; }); db.cats=db.cats.filter(function(c){return c.id!==id}); if(tab===id) tab='home'; save(); settings(); }
+function delCat(id){ if(!confirm('Category hatayein? Iski cheezein Notes me chali jayengi.')) return; db.items.forEach(function(x){ if(x.cat===id) x.cat='n'; }); db.cats=db.cats.filter(function(c){return c.id!==id}); if(tab===id) tab='q'; save(); settings(); }
 function setPin(){ var v=$('np').value; if(v && !/^\d{4,}$/.test(v)){ alert('PIN kam se kam 4 ank ka'); return; } db.pin=v; save(); settings(); }
 function backup(){ var c=Object.assign({},db,{pin:''}); N.exportData(JSON.stringify(c,null,1),'myself-backup-'+ago(0)+'.json'); }
-window.onImport=function(s){ var d; try{ d=parse(s); }catch(e){ alert('Ye Myself ki backup file nahi hai'); return; } if(!confirm('Abhi ka data is backup se badal jayega. Pakka?')) return; d.pin=db.pin; d.del=db.del||{}; db=d; broken=false; save(); tab='home'; close_(); };
+window.onImport=function(s){ var d; try{ d=parse(s); }catch(e){ alert('Ye Myself ki backup file nahi hai'); return; } if(!confirm('Abhi ka data is backup se badal jayega. Pakka?')) return; d.pin=db.pin; d.del=db.del||{}; db=d; broken=false; save(); tab='q'; close_(); };
 function lock(){ if(db.pin){ $('pin').value=''; $('pinmsg').textContent=''; $('lock').style.display='block'; } }
 function unlock(){ if($('pin').value===db.pin) $('lock').style.display='none'; else $('pinmsg').textContent='Galat PIN'; }
-window.onBack=function(){ if($('lock').style.display==='block') return false; if(view){ if(view.back){ view.back(); } else close_(); return true; } if(tab!=='home'){ go('home'); return true; } return false; };
+window.onBack=function(){ if($('lock').style.display==='block') return false; if(view){ if(view.back){ view.back(); } else close_(); return true; } if(tab!=='q'){ go('q'); return true; } return false; };
 takeSnap(); render(); lock(); sync();
 </script></body></html>
