@@ -196,15 +196,17 @@ object ShellCore {
     }
 
     /** Server ko command bhejo. Server na mile to null. */
-    fun srvExec(ctx: Context, cmd: String): String? = try {
+    fun srvExec(ctx: Context, cmd: String): String? {
         if (!cmdAllowed(cmd)) return "DENIED: command app policy me nahi (ShellCore.cmdAllowed)"
-        Socket().use { s ->
-            s.connect(InetSocketAddress("127.0.0.1", SRV_PORT), 1500)
-            s.soTimeout = 25000
-            s.getOutputStream().apply { write((token(ctx) + "\n" + cmd + "\n").toByteArray()); flush() }
-            s.getInputStream().readBytes().toString(Charsets.UTF_8).trim()
-        }
-    } catch (_: Throwable) { null }
+        return try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress("127.0.0.1", SRV_PORT), 1500)
+                s.soTimeout = 25000
+                s.getOutputStream().apply { write((token(ctx) + "\n" + cmd + "\n").toByteArray()); flush() }
+                s.getInputStream().readBytes().toString(Charsets.UTF_8).trim()
+            }
+        } catch (_: Throwable) { null }
+    }
 
     /**
      * FROZEN server version. ShellServer.java ke PONG se match hota hai.
