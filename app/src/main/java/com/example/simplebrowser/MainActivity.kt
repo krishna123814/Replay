@@ -67,6 +67,9 @@ class MainActivity : AppCompatActivity() {
             R.id.btnIncome, R.id.swIncome, FloatApps.INCOME,
             com.example.simplebrowser.income.IncomeActivity::class.java
         )
+        findViewById<Button>(R.id.btnMyself).setOnClickListener {
+            startActivity(Intent(this, com.example.simplebrowser.myself.MyselfActivity::class.java))
+        }
         findViewById<Button>(R.id.btnFamily).setOnClickListener {
             startActivity(Intent(this, com.example.simplebrowser.family.FamilyActivity::class.java))
         }
