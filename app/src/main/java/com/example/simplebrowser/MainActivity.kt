@@ -84,6 +84,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnShellFloat).setOnClickListener {
             startActivity(Intent(this, com.example.simplebrowser.shell.ShellFloatActivity::class.java))
         }
+        findViewById<Button>(R.id.btnLauncher).setOnClickListener {
+            startActivity(Intent(this, com.example.simplebrowser.launcher.LauncherSettingsActivity::class.java))
+        }
         findViewById<Button>(R.id.btnFloating).setOnClickListener { runFloating { startFloating() } }
         findViewById<Button>(R.id.btnStopFloating).setOnClickListener {
             stopService(Intent(this, FloatingService::class.java))

@@ -37,6 +37,12 @@ public class ShellServer {
             "pm grant com.example.simplebrowser ",
             "cmd appops set com.example.simplebrowser ",
             "input keyevent 26",
+            "settings put global force_fsg_nav_bar ",
+            "cmd overlay enable com.android.internal.systemui.navbar.gestural",
+            "input keyevent 4",
+            "dumpsys activity activities",
+            "am task resize ",
+            "am force-stop ",
             "input keyevent 223",
             "am start ",
             "settings put global adb_allowed_connection_time ",
@@ -85,7 +91,7 @@ public class ShellServer {
             } else if (!allowed(cmd)) {
                 reply = "DENIED: command allow-list me nahi";
             } else if (cmd.equals("ping")) {
-                reply = "pong3";
+                reply = "pong6";
             } else {
                 reply = run(cmd);
             }
@@ -105,7 +111,7 @@ public class ShellServer {
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
-            while ((n = is.read(buf)) > 0 && bo.size() < 65536) bo.write(buf, 0, n);
+            while ((n = is.read(buf)) > 0 && bo.size() < 3000000) bo.write(buf, 0, n);
             if (!p.waitFor(15, TimeUnit.SECONDS)) p.destroy();
             return bo.toString("UTF-8").trim();
         } catch (Throwable e) {

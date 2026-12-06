@@ -57,6 +57,30 @@
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
 
+        <!-- 🏠 Lion Launcher: home app ban sakta hai. App icon wahi purana (start page) rehta hai. -->
+        <activity
+            android:name=".launcher.LauncherActivity"
+            android:exported="true"
+            android:label="Lion Launcher"
+            android:theme="@style/LauncherTheme"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.example.simplebrowser.launcher"
+            android:clearTaskOnLaunch="true"
+            android:stateNotNeeded="true"
+            android:resumeWhilePausing="true"
+            android:windowSoftInputMode="stateHidden|adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".launcher.LauncherSettingsActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
         <activity
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:name=".MainActivity"
             android:exported="true">
@@ -242,6 +266,14 @@
             android:name=".antitheft.TheftCamService"
             android:exported="false"
             android:foregroundServiceType="camera" />
+        <service
+            android:name=".shell.FloatResizeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="floating_window_resize" />
+        </service>
         <service
             android:name=".antitheft.TheftGuardService"
             android:exported="false"

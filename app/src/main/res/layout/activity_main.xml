@@ -44,6 +44,14 @@
         android:layout_marginBottom="4dp"
         android:text="🧲  Any App Floating (Shizuku)" />
 
+    <Button
+        style="@style/CompactButton"
+        android:id="@+id/btnLauncher"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:text="🏠  Lion Launcher (default + gesture fix)" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
