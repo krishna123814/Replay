@@ -66,6 +66,7 @@ object TheftBoost {
                 for (i in 0 until 8) { if (locationOn(app)) return true; try { Thread.sleep(500) } catch (_: Throwable) { } }
                 return locationOn(app)
             }
+            if (srv) log.append(ShellCore.ensureSecureGrant(app)).append("; ")
             if (srv) {
                 log.append("loc1:").append(ShellCore.exec(app, "cmd location set-location-enabled true").take(80)).append("; ")
                 if (!waitLoc()) {

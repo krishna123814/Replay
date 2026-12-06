@@ -152,7 +152,7 @@ object ShellCore {
     @Synchronized
     fun connectAndServe(ctx: Context): String {
         return try {
-            if (serverAlive(ctx)) return "Server pehle se chal raha hai ✅"
+            if (serverAlive(ctx)) { ensureSecureGrant(ctx); return "Server pehle se chal raha hai ✅" }
             val c = connect(ctx)
             if (!isConnected(ctx)) return c
             say("Connected ✅ Server chalu kar raha hoon…")
@@ -201,6 +201,15 @@ object ShellCore {
     } catch (_: Throwable) { null }
 
     fun serverAlive(ctx: Context): Boolean = srvExec(ctx, "ping") == "pong2"
+
+    /** WRITE_SECURE_SETTINGS nahi mili ho to server se grant karwao (server chal raha ho tab). */
+    fun ensureSecureGrant(ctx: Context): String {
+        val app = ctx.applicationContext
+        if (androidx.core.content.ContextCompat.checkSelfPermission(app, "android.permission.WRITE_SECURE_SETTINGS")
+            == PackageManager.PERMISSION_GRANTED) return "grant ok"
+        val r = srvExec(app, "pm grant ${app.packageName} android.permission.WRITE_SECURE_SETTINGS") ?: "server nahi"
+        return "grant: " + r.take(80)
+    }
 
     /** adb connected ho tab: persistent shell server start karo (restart tak chalega). */
     fun startServer(ctx: Context): String {
