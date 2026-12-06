@@ -15,44 +15,29 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Mini-Shizuku server. adb se `app_process` ke zariye shell UID (2000) me start hota hai aur
- * restart tak chalta rehta hai (debugging band karne par bhi). Sirf 127.0.0.1 par sunta hai,
- * token chahiye, aur sirf allow-list ke commands chalata hai.
+ * restart tak chalta rehta hai (debugging band karne par bhi). Sirf 127.0.0.1 par sunta hai
+ * aur token chahiye.
+ *
+ * ############################################################################
+ * #  FROZEN FILE - ISE MAT BADLO  (AI / developer ke liye zaroori note)       #
+ * ############################################################################
+ * Ye server ek alag process hai jo purane APK ke code se chalta rehta hai. Is file me
+ * KUCH BHI badloge (ya PONG ka version badhaoge) to har user ko Wi-Fi + Wireless debugging
+ * se dobara connect karna padega. Isliye:
+ *   - Ye server ab "dumb pipe" hai: token sahi ho to command chalata hai, bas.
+ *   - Kaun si command allowed hai, ye check APP side me hota hai:
+ *     ShellCore.cmdAllowed()  (ShellCore.kt). Naya command chahiye to wahan badlo.
+ *   - Naye feature / naye shell command ke liye sirf app-side code (ShellCore.kt,
+ *     RamActivity.kt, ...) badlo. ShellServer.java aur ShellCore.SERVER_PONG ko mat chhuo.
+ *   - Sirf tab badlo jab server ka apna logic (socket/protocol) sach me kharab ho, aur tab
+ *     user ko pehle batao ki ek baar dobara connect karna padega.
  *
  * Protocol: line1 = token, line2 = command. Jawab = output, phir connection band.
  */
 public class ShellServer {
 
-    private static final String[] ALLOW = {
-            "cmd location set-location-enabled ",
-            "cmd connectivity airplane-mode ",
-            "svc data ",
-            "svc wifi ",
-            "settings put global enable_freeform_support ",
-            "settings put global force_resizable_activities ",
-            "settings put global freeform_window_management ",
-            "settings put global enable_non_resizable_multi_window ",
-            "settings put global adb_wifi_enabled ",
-            "settings put global development_settings_enabled ",
-            "settings put secure location_mode ",
-            "pm grant com.example.simplebrowser ",
-            "cmd appops set com.example.simplebrowser ",
-            "input keyevent 26",
-            "dumpsys meminfo",
-            "am kill ",
-            "settings put global force_fsg_nav_bar ",
-            "cmd overlay enable com.android.internal.systemui.navbar.gestural",
-            "input keyevent 4",
-            "dumpsys activity activities",
-            "am task resize ",
-            "am force-stop ",
-            "input keyevent 223",
-            "am start ",
-            "settings put global adb_allowed_connection_time ",
-            "settings put global settings_enable_monitor_phantom_procs ",
-            "device_config put activity_manager max_phantom_processes ",
-            "device_config set_sync_disabled_for_tests ",
-            "dumpsys deviceidle whitelist +com.example.simplebrowser",
-    };
+    /** FROZEN: ShellCore.SERVER_PONG se match hona chahiye. Mat badlo. */
+    private static final String PONG = "pong8";
 
     public static void main(String[] a) throws Exception {
         final int port = Integer.parseInt(a[0]);
@@ -68,17 +53,6 @@ public class ShellServer {
         }
     }
 
-    private static boolean allowed(String cmd) {
-        if (cmd.equals("ping")) return true;
-        for (int i = 0; i < cmd.length(); i++) {
-            char c = cmd.charAt(i);
-            if (c == ';' || c == '&' || c == '|' || c == '`' || c == '$' || c == '>' || c == '<'
-                    || c == '\n' || c == '\r' || c == '\\') return false;
-        }
-        for (String p : ALLOW) if (cmd.startsWith(p)) return true;
-        return false;
-    }
-
     private static void handle(Socket s, String token) {
         try {
             s.setSoTimeout(5000);
@@ -90,10 +64,8 @@ public class ShellServer {
             if (t == null || cmd == null || !MessageDigest.isEqual(
                     t.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
                 reply = "DENIED: token";
-            } else if (!allowed(cmd)) {
-                reply = "DENIED: command allow-list me nahi";
             } else if (cmd.equals("ping")) {
-                reply = "pong7";
+                reply = PONG;
             } else {
                 reply = run(cmd);
             }

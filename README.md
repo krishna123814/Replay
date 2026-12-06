@@ -169,3 +169,8 @@ SFTP se server ke folder (default `/root/app`) me `server.zip` naam se chali jaa
 Settings (⚙): phone folder, phone file pattern, SFTP host/port/user/password, server folder + file naam, upload ke baad file hatao, Connection test.
 Files: `deploy/AutoDeploy.kt`, `deploy/AutoDeployService.kt`, manifest me service, `activity_main.xml` me row, `DownloadBootReceiver` se boot par restart.
 Dependency: `com.github.mwiede:jsch` (SFTP). Android 11+ par "All files access" chahiye.
+
+
+## ⚠️ Shell server rule (AI/developer ke liye)
+`shell/ShellServer.java` aur `ShellCore.SERVER_PONG` FROZEN hain. Inhe badalne se har baar Wi-Fi + Wireless debugging se dobara connect karna padta hai.
+Naye shell command / feature ke liye sirf app-side code badlo (`ShellCore.cmdAllowed()`, activities). Server ko mat chhuo jab tak user na kahe.

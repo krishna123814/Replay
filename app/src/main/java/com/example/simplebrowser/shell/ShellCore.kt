@@ -197,6 +197,7 @@ object ShellCore {
 
     /** Server ko command bhejo. Server na mile to null. */
     fun srvExec(ctx: Context, cmd: String): String? = try {
+        if (!cmdAllowed(cmd)) return "DENIED: command app policy me nahi (ShellCore.cmdAllowed)"
         Socket().use { s ->
             s.connect(InetSocketAddress("127.0.0.1", SRV_PORT), 1500)
             s.soTimeout = 25000
@@ -205,11 +206,44 @@ object ShellCore {
         }
     } catch (_: Throwable) { null }
 
-    /** Koi bhi (purana ya naya) server chal raha ho. */
-    fun serverAlive(ctx: Context): Boolean = srvExec(ctx, "ping").let { it == "pong2" || it == "pong3" || it == "pong4" || it == "pong5" || it == "pong6" || it == "pong7" }
+    /**
+     * FROZEN server version. ShellServer.java ke PONG se match hota hai.
+     * ISE KABHI MAT BADLO (jab tak ShellServer.java ka socket/protocol logic sach me kharab na ho):
+     * badalne se har user ko Wi-Fi + Wireless debugging se dobara connect karna padta hai.
+     * Naye commands ke liye sirf cmdAllowed() badlo.
+     */
+    const val SERVER_PONG = "pong8"
 
-    /** Naya (latest) server chal raha ho. */
-    fun serverCurrent(ctx: Context): Boolean = srvExec(ctx, "ping") == "pong7"
+    /** Koi bhi (purana ya naya) server chal raha ho. */
+    fun serverAlive(ctx: Context): Boolean = srvExec(ctx, "ping").let { it == "pong2" || it == "pong3" || it == "pong4" || it == "pong5" || it == "pong6" || it == "pong7" || it == SERVER_PONG }
+
+    /** Frozen (generic) server chal raha ho. */
+    fun serverCurrent(ctx: Context): Boolean = srvExec(ctx, "ping") == SERVER_PONG
+
+    /**
+     * App-side policy: server ab har command chalata hai, isliye yahan filter hota hai.
+     * Naya command allow karna ho to sirf yahan badlo, server ko mat chhuo.
+     * Shell metacharacters (; & | ` $ > < \\ newline) block hain.
+     */
+    private val DENY = arrayOf(
+        "reboot", "recovery", "bootloader", "wipe", "factory", "flash", "setprop ", "dd ", "mkfs",
+        "rm -r", "rm -f /", "su ", "su\n", "pm uninstall com.android", "pm uninstall android",
+        "pm clear com.android", "pm clear android", "pm disable com.android", "pm disable-user com.android",
+        "svc power shutdown", "settings put global adb_enabled 0"
+    )
+
+    fun cmdAllowed(cmd: String): Boolean {
+        if (cmd == "ping") return true
+        val c = cmd.trim()
+        if (c.isEmpty() || c.length > 2000) return false
+        for (ch in c) {
+            if (ch == ';' || ch == '&' || ch == '|' || ch == '`' || ch == '$' || ch == '>' || ch == '<' ||
+                ch == '\n' || ch == '\r' || ch == '\\') return false
+        }
+        val low = c.lowercase()
+        for (d in DENY) if (low.startsWith(d) || low.contains(" $d")) return false
+        return true
+    }
 
     /** WRITE_SECURE_SETTINGS nahi mili ho to server se grant karwao (server chal raha ho tab). */
     fun ensureSecureGrant(ctx: Context): String {
@@ -223,7 +257,7 @@ object ShellCore {
     /** adb connected ho tab: persistent shell server start karo (restart tak chalega). */
     fun startServer(ctx: Context): String {
         val ping = srvExec(ctx, "ping")
-        if (ping == "pong7") return "Server pehle se chal raha hai ✅"
+        if (ping == SERVER_PONG) return "Server pehle se chal raha hai ✅"
         return try {
             if (!isConnected(ctx)) return if (ping != null) "Purana server chal raha hai: Connect karke dobara Server start dabao" else "Pehle Connect karo"
             if (ping != null) { try { adbExec(ctx, "pkill -f lion_shell") } catch (_: Throwable) { }; Thread.sleep(1000) }
