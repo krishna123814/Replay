@@ -15,6 +15,9 @@ object TheftBoost {
     private const val P = "shell_prefs"
     private const val K = "theft_boost"
 
+    /** Pichhli ensure() ka natija (Telegram message me debug ke liye). */
+    @Volatile var lastLog: String = ""
+
     fun enabled(ctx: Context): Boolean =
         ctx.applicationContext.getSharedPreferences(P, Context.MODE_PRIVATE).getBoolean(K, true)
 
@@ -59,21 +62,33 @@ object TheftBoost {
         val srv = ShellCore.serverAlive(app)
 
         if (needLoc) {
-            if (srv) log.append("loc:").append(ShellCore.exec(app, "cmd location set-location-enabled true")).append("; ")
+            fun waitLoc(): Boolean {
+                for (i in 0 until 8) { if (locationOn(app)) return true; try { Thread.sleep(500) } catch (_: Throwable) { } }
+                return locationOn(app)
+            }
+            if (srv) {
+                log.append("loc1:").append(ShellCore.exec(app, "cmd location set-location-enabled true").take(80)).append("; ")
+                if (!waitLoc()) {
+                    log.append("loc2:").append(ShellCore.exec(app, "settings put secure location_mode 3").take(80)).append("; ")
+                    waitLoc()
+                }
+            }
             if (!locationOn(app)) {
-                // Server na ho to WRITE_SECURE_SETTINGS (pm grant se mili ho) ka tareeka
+                // WRITE_SECURE_SETTINGS (pm grant se mili ho) ka tareeka
                 try {
                     Settings.Secure.putInt(app.contentResolver, Settings.Secure.LOCATION_MODE, 3)
-                    log.append("loc(secure) ")
-                } catch (_: Throwable) { }
+                    log.append("loc3(secure) ")
+                } catch (e: Throwable) { log.append("loc3:").append(e.javaClass.simpleName).append("; ") }
+                waitLoc()
             }
         }
         if (needNet && srv) {
             if (airplane(app)) log.append("air:").append(ShellCore.exec(app, "cmd connectivity airplane-mode disable")).append("; ")
             if (!netOn(app)) log.append("data:").append(ShellCore.exec(app, "svc data enable")).append("; ")
         }
-        try { Thread.sleep(2500) } catch (_: Throwable) { }
+        try { Thread.sleep(1500) } catch (_: Throwable) { }
         val res = "location=${if (locationOn(app)) "ON" else "OFF"} net=${if (netOn(app)) "ON" else "OFF"} server=${if (srv) "haan" else "nahi"}"
-        return (log.toString() + res).trim()
+        lastLog = (log.toString() + res).trim()
+        return lastLog
     }
 }

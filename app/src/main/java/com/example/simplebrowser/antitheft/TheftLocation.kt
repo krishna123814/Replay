@@ -82,6 +82,7 @@ object TheftLocation {
     fun line(loc: Location?, ctx: Context): String = when {
         loc != null -> String.format(Locale.US, "📍 https://maps.google.com/?q=%.6f,%.6f (±%dm)", loc.latitude, loc.longitude, loc.accuracy.toInt())
         !hasPerm(ctx) -> "📍 Location permission nahi di"
-        else -> "📍 Location nahi mili" + (if (lastReason.isNotBlank()) " — $lastReason" else "")
+        else -> "📍 Location nahi mili" + (if (lastReason.isNotBlank()) " — $lastReason" else "") +
+            (com.example.simplebrowser.shell.TheftBoost.lastLog.takeIf { it.isNotBlank() && lastReason.contains("band") }?.let { "\n🔧 boost: $it" } ?: "")
     }
 }
