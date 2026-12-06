@@ -41,7 +41,7 @@ class TheftCamService : Service() {
         private const val WARMUP_MS = 1200L     // auto-exposure/focus settle hone do
         private const val WARMUP_MS_FAST = 500L // shutdown jaisi jaldi wali situation me
         private const val GAP_MS = 700L         // photos ke beech gap
-        private const val LOC_TIMEOUT_MS = 10_000L
+        private const val LOC_TIMEOUT_MS = 25_000L
         private const val TIMEOUT_MS = 28_000L  // kuch bhi atke to hard stop
     }
 

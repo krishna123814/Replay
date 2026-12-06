@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** 📍 Ek baar ki location (GPS ya network, jo pehle mile). Callback `looper` ke thread par aata hai. */
 object TheftLocation {
+    /** Location na milne ka karan (message me dikhane ke liye). */
+    @Volatile var lastReason: String = ""
 
     fun hasPerm(ctx: Context): Boolean =
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -60,7 +62,7 @@ object TheftLocation {
 
         val provs = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .filter { p -> try { lm.isProviderEnabled(p) } catch (_: Throwable) { false } }
-        if (provs.isEmpty()) { finish(null); return }
+        if (provs.isEmpty()) { lastReason = "location (GPS/network) band hai"; finish(null); return }
 
         try {
             for (p in provs) {
@@ -73,13 +75,13 @@ object TheftLocation {
                 listeners.add(l)
                 lm.requestLocationUpdates(p, 0L, 0f, l, looper)
             }
-        } catch (_: Throwable) { finish(null); return }
-        h.postDelayed({ finish(null) }, timeoutMs)
+        } catch (e: Throwable) { lastReason = "location error: ${e.javaClass.simpleName}"; finish(null); return }
+        h.postDelayed({ lastReason = "${provs.joinToString("+")} se ${timeoutMs / 1000}s me fix nahi mila (andar ho to khidki ke paas / bahar)"; finish(null) }, timeoutMs)
     }
 
     fun line(loc: Location?, ctx: Context): String = when {
         loc != null -> String.format(Locale.US, "📍 https://maps.google.com/?q=%.6f,%.6f (±%dm)", loc.latitude, loc.longitude, loc.accuracy.toInt())
         !hasPerm(ctx) -> "📍 Location permission nahi di"
-        else -> "📍 Location nahi mili"
+        else -> "📍 Location nahi mili" + (if (lastReason.isNotBlank()) " — $lastReason" else "")
     }
 }

@@ -159,7 +159,7 @@ class TheftGuardService : Service() {
         val app = applicationContext
         if (locThread == null) locThread = HandlerThread("theft-loc").also { it.start() }
         val (pct, chg) = TheftEngine.battery(app)
-        TheftLocation.fetch(app, locThread!!.looper, 20_000L) { l ->
+        TheftLocation.fetch(app, locThread!!.looper, 60_000L) { l ->
             val head = "📍 Phone ki location" + (if (pct >= 0) " · 🔋 $pct%" + (if (chg) " ⚡" else "") else "")
             TheftEngine.queueText(app, head + "\n" + TheftLocation.line(l, app) + "\n" + TheftCell.line(app) + "\n📱 ${Build.MANUFACTURER} ${Build.MODEL}")
         }
@@ -170,7 +170,7 @@ class TheftGuardService : Service() {
         val app = applicationContext
         if (locThread == null) locThread = HandlerThread("theft-loc").also { it.start() }
         val (pct, chg) = TheftEngine.battery(app)
-        TheftLocation.fetch(app, locThread!!.looper, 20_000L) { l ->
+        TheftLocation.fetch(app, locThread!!.looper, 60_000L) { l ->
             val head = "📍 Live tracking" + (if (pct >= 0) " · 🔋 $pct%" + (if (chg) " ⚡" else "") else "")
             TheftEngine.queueText(app, head + "\n" + TheftLocation.line(l, app))
         }
