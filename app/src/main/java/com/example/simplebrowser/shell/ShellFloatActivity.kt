@@ -132,6 +132,22 @@ class ShellFloatActivity : AppCompatActivity() {
             setStatus("Server start ho raha hai…")
             bg { ShellCore.startServer(applicationContext) }
         })
+        header.addView(TextView(this).apply {
+            text = "Restart ke baad bina Wi-Fi ke (TCP test)"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(6), 0, 0)
+        })
+        header.addView(btn("🧪 TCP setup + test (pehle Connect karke)") {
+            setStatus("TCP setup + test chal raha hai… (30 sec tak)")
+            bg { TcpBoot.enable(applicationContext) }
+        })
+        header.addView(btn("📋 Pichhla boot result dekho") {
+            bg { TcpBoot.lastResult(applicationContext) + "\nTCP mode: " + (if (TcpBoot.enabled(applicationContext)) "ON" else "OFF") }
+        })
+        header.addView(btn("TCP boot mode band karo") {
+            bg { TcpBoot.disable(applicationContext) }
+        })
         header.addView(androidx.appcompat.widget.SwitchCompat(this).apply {
             text = "🛡 Theft boost: location/net/airplane khud ON  "
             textSize = 12f

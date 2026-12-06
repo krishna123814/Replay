@@ -241,6 +241,9 @@ object ShellCore {
                 ch == '\n' || ch == '\r' || ch == '\\') return false
         }
         val low = c.lowercase()
+        // Chhoti exceptions (TcpBoot): sirf adb TCP port property, aur getprop (read-only)
+        if (low.startsWith("setprop persist.adb.tcp.port ") || low.startsWith("setprop service.adb.tcp.port ") ||
+            low.startsWith("getprop ")) return true
         for (d in DENY) if (low.startsWith(d) || low.contains(" $d")) return false
         return true
     }

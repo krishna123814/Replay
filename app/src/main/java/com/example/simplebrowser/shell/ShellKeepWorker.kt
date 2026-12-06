@@ -18,9 +18,11 @@ class ShellKeepWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
     override fun doWork(): Result {
         val app = applicationContext
         try {
-            if (!TheftBoost.enabled(app)) return Result.success()
+            if (!TheftBoost.enabled(app) && !TcpBoot.enabled(app)) return Result.success()
             if (!ShellCore.serverCurrent(app)) {
-                ShellCore.connectAndServe(app)
+                // Server mara hua (restart): pehle bina-Wi-Fi TCP tareeka, na chale to Wi-Fi wala
+                val back = !ShellCore.serverAlive(app) && TcpBoot.enabled(app) && TcpBoot.recover(app)
+                if (!back) ShellCore.connectAndServe(app)
             }
         } catch (_: Throwable) { }
         return Result.success()

@@ -174,3 +174,6 @@ Dependency: `com.github.mwiede:jsch` (SFTP). Android 11+ par "All files access" 
 ## ⚠️ Shell server rule (AI/developer ke liye)
 `shell/ShellServer.java` aur `ShellCore.SERVER_PONG` FROZEN hain. Inhe badalne se har baar Wi-Fi + Wireless debugging se dobara connect karna padta hai.
 Naye shell command / feature ke liye sirf app-side code badlo (`ShellCore.cmdAllowed()`, activities). Server ko mat chhuo jab tak user na kahe.
+
+## TCP boot test (restart ke baad bina Wi-Fi)
+`shell/TcpBoot.kt` — Shell screen: "TCP setup + test" -> restart -> "Pichhla boot result". ShellServer.java untouched.
