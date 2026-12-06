@@ -212,9 +212,10 @@ object ShellCore {
             val apk = ctx.applicationInfo.sourceDir
             val cmd = "CLASSPATH='$apk' nohup setsid app_process /system/bin --nice-name=lion_shell " +
                 "com.example.simplebrowser.shell.ShellServer $SRV_PORT ${token(ctx)} >/dev/null 2>&1 & echo started"
-            adbExec(ctx, cmd)
+            try { adbExec(ctx, cmd) } catch (_: Throwable) { }
             var ok = false
-            for (i in 0 until 12) {
+            Thread.sleep(500)
+            for (i in 0 until 20) {
                 Thread.sleep(500)
                 if (serverAlive(ctx)) { ok = true; break }
             }
@@ -252,7 +253,9 @@ object ShellCore {
         if (!m.isConnected) return "ERR: connected nahi"
         val s = m.openStream("shell:$cmd")
         return try {
-            s.openInputStream().bufferedReader().readText().trim()
+            // Chhote command me stream jaldi band ho jati hai ("Stream closed") — use error mat maano
+            try { s.openInputStream().bufferedReader().readText().trim() }
+            catch (e: java.io.IOException) { "" }
         } finally {
             try { s.close() } catch (_: Throwable) { }
         }
