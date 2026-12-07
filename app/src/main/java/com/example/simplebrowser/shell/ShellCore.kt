@@ -267,15 +267,33 @@ object ShellCore {
             if (!isConnected(ctx)) return if (ping != null) "Purana server chal raha hai: Connect karke dobara Server start dabao" else "Pehle Connect karo"
             if (ping != null) { try { adbExec(ctx, "pkill -f lion_shell") } catch (_: Throwable) { }; Thread.sleep(1000) }
             val apk = ctx.applicationInfo.sourceDir
-            val cmd = "CLASSPATH='$apk' nohup setsid app_process /system/bin --nice-name=lion_shell " +
-                "com.example.simplebrowser.shell.ShellServer $SRV_PORT ${token(ctx)} </dev/null >/data/local/tmp/lion_shell.log 2>&1 & echo started"
+            val srvArgs = "app_process /system/bin --nice-name=lion_shell " +
+                "com.example.simplebrowser.shell.ShellServer $SRV_PORT ${token(ctx)}"
+            val logf = "/data/local/tmp/lion_shell.log"
+            // Pehle OS ke background-kill rokne wale settings (server abhi nahi hai to adb se)
+            listOf(
+                "settings put global settings_enable_monitor_phantom_procs false",
+                "device_config set_sync_disabled_for_tests persistent",
+                "device_config put activity_manager max_phantom_processes 2147483647"
+            ).forEach { try { adbExec(ctx, it) } catch (_: Throwable) { } }
+            // Alag-alag tareeke se launch: jo pehle chale wahi sahi
+            val variants = listOf(
+                "CLASSPATH='$apk' nohup setsid $srvArgs </dev/null >$logf 2>&1 & echo started",
+                "(CLASSPATH='$apk' setsid $srvArgs </dev/null >$logf 2>&1 &) ; echo started",
+                "nohup sh -c \"CLASSPATH='$apk' exec setsid $srvArgs\" </dev/null >$logf 2>&1 & echo started"
+            )
             var launchOut = ""
-            try { launchOut = adbExec(ctx, cmd) } catch (e: Throwable) { launchOut = "ERR ${e.message}" }
             var ok = false
-            Thread.sleep(500)
-            for (i in 0 until 20) {
+            for ((vi, cmd) in variants.withIndex()) {
+                try { launchOut = "v${vi + 1}: " + adbExec(ctx, cmd) } catch (e: Throwable) { launchOut = "v${vi + 1}: ERR ${e.message}" }
                 Thread.sleep(500)
-                if (serverCurrent(ctx)) { ok = true; break }
+                for (i in 0 until 14) {
+                    Thread.sleep(500)
+                    if (serverCurrent(ctx)) { ok = true; break }
+                }
+                if (ok) break
+                try { adbExec(ctx, "pkill -f lion_shell") } catch (_: Throwable) { }
+                Thread.sleep(500)
             }
             if (ok) {
                 // Ek baar grant: baad me server ke bina bhi location setting badal sake
@@ -289,11 +307,14 @@ object ShellCore {
                 val log = try { adbExec(ctx, "tail -n 8 /data/local/tmp/lion_shell.log").take(500) } catch (e: Throwable) { "log ERR ${e.message}" }
                 val ps = try { adbExec(ctx, "ps -A | grep lion_shell | grep -v grep").take(200) } catch (e: Throwable) { "" }
                 val pg = srvExec(ctx, "ping")
+                val kl = try {
+                    adbExec(ctx, "logcat -d -t 600 | grep -iE 'lion_shell|lmkd|killing|phantom|am_kill|app_process' | tail -n 4").take(300)
+                } catch (e: Throwable) { "" }
                 // Foreground test (4 sec, alag port): chalta hai to rc=124, crash ho to error dikhega
                 val fg = try {
                     adbExec(ctx, "CLASSPATH='$apk' timeout 4 app_process /system/bin com.example.simplebrowser.shell.ShellServer 38518 diag 2>&1; echo rc=\$?").take(400)
                 } catch (e: Throwable) { "fg ERR ${e.message}" }
-                "Server start nahi hua\nforeground test: ${fg.ifBlank { "(khali)" }}\nlaunch: ${launchOut.take(80)}\nping: $pg\nprocess: ${if (ps.isBlank()) "koi nahi" else ps}\nlog: ${if (log.isBlank()) "(khali)" else log}"
+                "Server start nahi hua\nforeground test: ${fg.ifBlank { "(khali)" }}\nlaunch: ${launchOut.take(80)}\nping: $pg\nprocess: ${if (ps.isBlank()) "koi nahi" else ps}\nlog: ${if (log.isBlank()) "(khali)" else log}\nkill-log: ${if (kl.isBlank()) "(kuch nahi)" else kl}"
             }
         } catch (e: Throwable) {
             "Server error: ${e.message}"
