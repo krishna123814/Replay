@@ -251,12 +251,35 @@ object ShellCore {
             )
             var launchOut = ""
             var ok = false
+            // --- Diagnostic: launch ke baad process ki halat har ~0.3s par dekhte hain ---
+            val probeCmd = "p=\$(pidof lion_shell); if [ -n \"\$p\" ]; then echo \"pid=\$p \$(grep -E 'PPid|State' /proc/\$p/status | tr '\\n' ' ') oom=\$(cat /proc/\$p/oom_score_adj) cg=\$(head -n 2 /proc/\$p/cgroup | tr '\\n' '|')\"; else echo none; fi"
+            val timeline = StringBuilder()
+            var lastSig = ""
+            var pidSeen = ""
             for ((vi, cmd) in variants.withIndex()) {
                 try { launchOut = "v${vi + 1}: " + adbExec(ctx, cmd) } catch (e: Throwable) { launchOut = "v${vi + 1}: ERR ${e.message}" }
-                Thread.sleep(500)
-                for (i in 0 until 14) {
+                if (vi == 0) {
+                    val t0 = System.currentTimeMillis()
+                    for (i in 0 until 32) {
+                        val r = try { adbExec(ctx, probeCmd).replace(Regex("\\s+"), " ").take(150) } catch (e: Throwable) { "ERR ${e.message}".take(60) }
+                        val sess = if (AdbMgr.get(ctx).isConnected) "adb OK" else "adb TOOT"
+                        val up = serverCurrent(ctx)
+                        val sig = "$r|$sess|$up"
+                        if (sig != lastSig) {
+                            val sec = (System.currentTimeMillis() - t0) / 100 / 10.0
+                            timeline.append("${sec}s $sess ${if (up) "ping OK" else "ping X"} | $r\n")
+                            lastSig = sig
+                        }
+                        if (pidSeen.isEmpty()) Regex("pid=(\\d+)").find(r)?.let { pidSeen = it.groupValues[1] }
+                        if (up) { ok = true; break }
+                        Thread.sleep(250)
+                    }
+                } else {
                     Thread.sleep(500)
-                    if (serverCurrent(ctx)) { ok = true; break }
+                    for (i in 0 until 14) {
+                        Thread.sleep(500)
+                        if (serverCurrent(ctx)) { ok = true; break }
+                    }
                 }
                 if (ok) break
                 try { adbExec(ctx, "pkill -f lion_shell") } catch (_: Throwable) { }
@@ -270,18 +293,20 @@ object ShellCore {
                 ShellKeepWorker.schedule(ctx)
                 "Server chalu ✅ Keep-alive laga diya. Debugging OFF kar sakte ho (restart / power-off tak chalega)"
             } else {
-                // Asli wajah dikhao: server ka apna log + process list
-                val log = try { adbExec(ctx, "tail -n 8 /data/local/tmp/lion_shell.log").take(500) } catch (e: Throwable) { "log ERR ${e.message}" }
-                val ps = try { adbExec(ctx, "ps -A | grep lion_shell | grep -v grep").take(200) } catch (e: Throwable) { "" }
-                val pg = srvExec(ctx, "ping")
+                // Asli wajah dikhao: timeline + system kill log + network
+                val pat = "lion_shell|am_kill|am_proc_died|lmkd|Process .* died" + (if (pidSeen.isNotEmpty()) "|[^0-9]$pidSeen[^0-9]" else "")
                 val kl = try {
-                    adbExec(ctx, "logcat -d -t 600 | grep -iE 'lion_shell|lmkd|killing|phantom|am_kill|app_process' | tail -n 4").take(300)
+                    adbExec(ctx, "logcat -d -b all -t 1500 | grep -E '$pat' | grep -v 'adbd service' | tail -n 5").take(450)
                 } catch (e: Throwable) { "" }
-                // Foreground test (4 sec, alag port): chalta hai to rc=124, crash ho to error dikhega
+                val net = try {
+                    adbExec(ctx, "ip -o -4 addr show wlan0 | cut -c1-70; getprop ro.build.version.incremental").replace("\n", " | ").take(160)
+                } catch (e: Throwable) { "" }
                 val fg = try {
-                    adbExec(ctx, "CLASSPATH='$apk' timeout 4 app_process /system/bin com.example.simplebrowser.shell.ShellServer 38518 diag 2>&1; echo rc=\$?").take(400)
-                } catch (e: Throwable) { "fg ERR ${e.message}" }
-                "Server start nahi hua\nforeground test: ${fg.ifBlank { "(khali)" }}\nlaunch: ${launchOut.take(80)}\nping: $pg\nprocess: ${if (ps.isBlank()) "koi nahi" else ps}\nlog: ${if (log.isBlank()) "(khali)" else log}\nkill-log: ${if (kl.isBlank()) "(kuch nahi)" else kl}"
+                    adbExec(ctx, "CLASSPATH='$apk' timeout 4 app_process /system/bin com.example.simplebrowser.shell.ShellServer 38518 diag 2>&1; echo rc=\$?").substringAfterLast("rc=").take(10)
+                } catch (e: Throwable) { "ERR" }
+                val rep = "Server start nahi hua\nforeground rc=$fg (124 = code theek)\ntimeline:\n${timeline.toString().ifBlank { "(kuch nahi)" }}kill-log: ${if (kl.isBlank()) "(kuch nahi)" else kl}\nnet: $net"
+                try { ctx.applicationContext.getSharedPreferences("shell_prefs", Context.MODE_PRIVATE).edit().putString("diag_last", rep).apply() } catch (_: Throwable) { }
+                rep
             }
         } catch (e: Throwable) {
             "Server error: ${e.message}"
