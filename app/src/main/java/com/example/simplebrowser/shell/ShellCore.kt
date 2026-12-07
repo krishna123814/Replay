@@ -268,7 +268,7 @@ object ShellCore {
             if (ping != null) { try { adbExec(ctx, "pkill -f lion_shell") } catch (_: Throwable) { }; Thread.sleep(1000) }
             val apk = ctx.applicationInfo.sourceDir
             val cmd = "CLASSPATH='$apk' nohup setsid app_process /system/bin --nice-name=lion_shell " +
-                "com.example.simplebrowser.shell.ShellServer $SRV_PORT ${token(ctx)} >/data/local/tmp/lion_shell.log 2>&1 & echo started"
+                "com.example.simplebrowser.shell.ShellServer $SRV_PORT ${token(ctx)} </dev/null >/data/local/tmp/lion_shell.log 2>&1 & echo started"
             var launchOut = ""
             try { launchOut = adbExec(ctx, cmd) } catch (e: Throwable) { launchOut = "ERR ${e.message}" }
             var ok = false
@@ -289,7 +289,11 @@ object ShellCore {
                 val log = try { adbExec(ctx, "tail -n 8 /data/local/tmp/lion_shell.log").take(500) } catch (e: Throwable) { "log ERR ${e.message}" }
                 val ps = try { adbExec(ctx, "ps -A | grep lion_shell | grep -v grep").take(200) } catch (e: Throwable) { "" }
                 val pg = srvExec(ctx, "ping")
-                "Server start nahi hua\nlaunch: ${launchOut.take(80)}\nping: $pg\nprocess: ${if (ps.isBlank()) "koi nahi" else ps}\nlog: ${if (log.isBlank()) "(khali)" else log}"
+                // Foreground test (4 sec, alag port): chalta hai to rc=124, crash ho to error dikhega
+                val fg = try {
+                    adbExec(ctx, "CLASSPATH='$apk' timeout 4 app_process /system/bin com.example.simplebrowser.shell.ShellServer 38518 diag 2>&1; echo rc=\$?").take(400)
+                } catch (e: Throwable) { "fg ERR ${e.message}" }
+                "Server start nahi hua\nforeground test: ${fg.ifBlank { "(khali)" }}\nlaunch: ${launchOut.take(80)}\nping: $pg\nprocess: ${if (ps.isBlank()) "koi nahi" else ps}\nlog: ${if (log.isBlank()) "(khali)" else log}"
             }
         } catch (e: Throwable) {
             "Server error: ${e.message}"
