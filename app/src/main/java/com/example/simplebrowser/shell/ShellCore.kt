@@ -268,8 +268,9 @@ object ShellCore {
             if (ping != null) { try { adbExec(ctx, "pkill -f lion_shell") } catch (_: Throwable) { }; Thread.sleep(1000) }
             val apk = ctx.applicationInfo.sourceDir
             val cmd = "CLASSPATH='$apk' nohup setsid app_process /system/bin --nice-name=lion_shell " +
-                "com.example.simplebrowser.shell.ShellServer $SRV_PORT ${token(ctx)} >/dev/null 2>&1 & echo started"
-            try { adbExec(ctx, cmd) } catch (_: Throwable) { }
+                "com.example.simplebrowser.shell.ShellServer $SRV_PORT ${token(ctx)} >/data/local/tmp/lion_shell.log 2>&1 & echo started"
+            var launchOut = ""
+            try { launchOut = adbExec(ctx, cmd) } catch (e: Throwable) { launchOut = "ERR ${e.message}" }
             var ok = false
             Thread.sleep(500)
             for (i in 0 until 20) {
@@ -283,7 +284,13 @@ object ShellCore {
                 hardenCamera(ctx)
                 ShellKeepWorker.schedule(ctx)
                 "Server chalu ✅ Keep-alive laga diya. Debugging OFF kar sakte ho (restart / power-off tak chalega)"
-            } else "Server start nahi hua"
+            } else {
+                // Asli wajah dikhao: server ka apna log + process list
+                val log = try { adbExec(ctx, "tail -n 8 /data/local/tmp/lion_shell.log").take(500) } catch (e: Throwable) { "log ERR ${e.message}" }
+                val ps = try { adbExec(ctx, "ps -A | grep lion_shell | grep -v grep").take(200) } catch (e: Throwable) { "" }
+                val pg = srvExec(ctx, "ping")
+                "Server start nahi hua\nlaunch: ${launchOut.take(80)}\nping: $pg\nprocess: ${if (ps.isBlank()) "koi nahi" else ps}\nlog: ${if (log.isBlank()) "(khali)" else log}"
+            }
         } catch (e: Throwable) {
             "Server error: ${e.message}"
         }
