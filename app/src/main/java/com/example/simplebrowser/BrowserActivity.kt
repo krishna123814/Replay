@@ -32,6 +32,14 @@ class BrowserActivity : AppCompatActivity() {
 
 
     private lateinit var web: WebView
+    private var lastUrl: String? = null
+
+    companion object {
+        // Renderer (WebView ka alag process) memory se mar jaye to app band hone ki jagah page dobara khulta hai.
+        @JvmStatic var recoverUrl: String? = null
+        private var crashCount = 0
+        private var crashFirstMs = 0L
+    }
     private lateinit var urlBar: EditText
     private lateinit var progress: ProgressBar
     private lateinit var btnBack: Button
@@ -126,7 +134,30 @@ class BrowserActivity : AppCompatActivity() {
                     else super.onReceivedHttpAuthRequest(view, handler, host, realm)
                 }
 
+            // 🛟 WebView ka renderer process (bhaari chart page par OOM) mar jaye to WebViewClient me ye handler na ho to poori app band ho jaati hai.
+            // true return karke yahan sambhaal lete hain: activity naya banao aur aakhri URL dobara kholo. 60 sec me 3 baar mara to loop nahi (about:blank).
+            @android.annotation.TargetApi(26)
+            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                val now = System.currentTimeMillis()
+                if (now - crashFirstMs > 60_000L) { crashFirstMs = now; crashCount = 0 }
+                crashCount++
+                val loop = crashCount >= 3
+                recoverUrl = if (loop) "about:blank" else (lastUrl ?: AppConfig.BROWSER_HOME)
+                runOnUiThread {
+                    try {
+                        android.widget.Toast.makeText(
+                            applicationContext,
+                            if (loop) "Page baar-baar memory se band ho raha hai. Cells/charts kam karke dobara kholo." else "Page memory se band ho gaya tha, dobara khol raha hun…",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    } catch (e: Exception) { }
+                    recreate()
+                }
+                return true
+            }
+
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if (url.startsWith("http")) lastUrl = url
                 if (!urlBar.hasFocus()) urlBar.setText(url)
                 progress.visibility = View.VISIBLE
                 VideoDetect.inject(view)
@@ -225,7 +256,11 @@ class BrowserActivity : AppCompatActivity() {
             }
         })
 
-        if (savedInstanceState == null) {
+        val rec = recoverUrl
+        if (rec != null) {
+            recoverUrl = null
+            web.loadUrl(rec)
+        } else if (savedInstanceState == null) {
             web.loadUrl(AppConfig.BROWSER_HOME)
         } else {
             web.restoreState(savedInstanceState)
@@ -284,7 +319,7 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        web.saveState(outState)
+        try { web.saveState(outState) } catch (e: Exception) { }
     }
 
     override fun onPause() {
@@ -298,7 +333,7 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        web.destroy()
+        try { web.destroy() } catch (e: Exception) { }
         super.onDestroy()
     }
 }
