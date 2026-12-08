@@ -74,7 +74,7 @@
         android:max="100"
         android:visibility="gone" />
 
-    <WebView
+    <com.example.simplebrowser.LiveWebView
         android:id="@+id/web"
         android:layout_width="match_parent"
         android:layout_height="0dp"

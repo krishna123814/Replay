@@ -324,7 +324,7 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        web.onPause()
+        if (!LiveKeep.isMine(this, web.url)) web.onPause()   // apna server page background me bhi live
     }
 
     override fun onResume() {

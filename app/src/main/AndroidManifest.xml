@@ -214,6 +214,15 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name=".LiveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="live_trading_page" />
+        </service>
+
+        <service
             android:name=".FloatingService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

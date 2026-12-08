@@ -104,7 +104,7 @@ private class DummyActionMode(
     override fun getMenuInflater(): MenuInflater = MenuInflater(ctx)
 }
 
-private class LionWebView(c: Context) : WebView(c) {
+private class LionWebView(c: Context) : LiveWebView(c) {
     override fun startActionMode(callback: ActionMode.Callback?): ActionMode? =
         DummyActionMode(context, this, callback)
 
