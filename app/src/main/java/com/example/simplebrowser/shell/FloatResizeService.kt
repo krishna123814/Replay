@@ -440,9 +440,20 @@ class FloatResizeService : Service() {
             if (on) { for (m in intArrayOf(1, 2, 4, 8, 3, 6, 9, 12)) addHandle(m); layoutHandles() }
         }
 
+        private var closing = false
+
+        // Safe close: window turant hata do, app ko bacha hua data bhejne ke liye 5 second do, phir band karo.
         private fun closeApp() {
-            sh("am force-stop $pkg")
-            removeSession(pkg)
+            if (closing) return
+            closing = true
+            toast("Safe band ho raha hai (5 second)...")
+            if (!hidden) toggleHide()
+            ui.postDelayed({
+                if (sessions[pkg] === this@Session) {   // beech me dobara khola ho to band mat karo
+                    sh("am force-stop $pkg")
+                    removeSession(pkg)
+                }
+            }, 5000L)
         }
 
         private fun toggleSettings() {
