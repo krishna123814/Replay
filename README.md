@@ -173,3 +173,8 @@ Dependency: `com.github.mwiede:jsch` (SFTP). Android 11+ par "All files access" 
 
 ## TCP boot test (restart ke baad bina Wi-Fi)
 `shell/TcpBoot.kt` — Shell screen: "TCP setup + test" -> restart -> "Pichhla boot result".
+
+## Auto Deploy: LionWindows.zip
+Download folder me `LionWindows*.zip` aate hi (SimpleBrowser ki tarah) GitHub repo ke root me `LionWindows.zip` ban kar chali jati hai
+(zip me `windows/Lion.csproj` hona chahiye). `windows.yml` Lion.exe banata hai -> Releases me `win-N`. Phone par naam `LionWindows<N>.zip` ho jata hai,
+purani `Download/LionWindowsVersions/` me. Same token / repo / branch settings use hoti hain; APK-watch sirf SimpleBrowser ke liye.

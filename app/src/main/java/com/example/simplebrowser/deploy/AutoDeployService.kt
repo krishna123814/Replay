@@ -63,7 +63,7 @@ class AutoDeployService : Service() {
     private fun waitingFor(): String {
         val l = ArrayList<String>()
         if (AutoDeploy.on(this)) l.add(AutoDeploy.pattern(this))
-        if (GitDeploy.on(this)) l.add(GitDeploy.pattern(this))
+        if (GitDeploy.on(this)) { l.add(GitDeploy.pattern(this)); l.add(GitDeploy.LION_PAT) }
         val w = if (GitDeploy.watching(this)) " (build ka intezaar)" else ""
         return (if (l.isEmpty()) AutoDeploy.pattern(this) else l.joinToString(" / ")) + w
     }

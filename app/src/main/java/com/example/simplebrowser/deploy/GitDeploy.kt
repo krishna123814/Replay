@@ -46,6 +46,9 @@ import java.util.Locale
  *   me bachi rehti hain (kuch delete nahi hota, sirf bilkul same content ki duplicate hatti hai).
  * - GitHub par file ka naam wahi rehta hai (default `SimpleBrowser.zip`); commit message me version likha hota hai.
  *   Fail ho to kuch delete / rename nahi hota.
+ * - LION WINDOWS: `LionWindows*.zip` (ya `Lion Windows(1).zip`) bhi isi tarah uthti hai aur repo ke root me `LionWindows.zip`
+ *   ban kar jati hai (windows.yml wahi se Lion.exe banata hai). Iska version alag chalta hai: LionWindows1.zip, 2...
+ *   aur purani `Download/LionWindowsVersions/` me. Isme APK-watch nahi hota (Windows build PC ke liye hai).
  * - Login GitHub token se (fine-grained token, sirf usi repo par "Contents: Read and write").
  */
 object GitDeploy {
@@ -69,6 +72,10 @@ object GitDeploy {
     const val DEF_REPO = "krishna123814/Replay"
     const val DEF_BRANCH = "main"
     const val DEF_PATH = "SimpleBrowser.zip"
+    const val LION_PAT = "Lion*Windows*.zip"       // LionWindows.zip, LionWindows(1).zip, Lion Windows(1).zip sab
+    const val LION_PATH = "LionWindows.zip"        // repo ke root me (windows.yml isi file par chalta hai)
+    const val LION_VER_DIR = "LionWindowsVersions"
+    private const val LION_NEED = "windows/Lion.csproj"   // windows.yml ko yahi chahiye
     private const val MAX_BYTES = 25L * 1024 * 1024     // API se bhejne ki hamari seema (memory me base64 banta hai)
 
     fun on(ctx: Context): Boolean = DlSettings.getBool(ctx, K_ON, false)
@@ -85,6 +92,17 @@ object GitDeploy {
     private fun path(ctx: Context) = DlSettings.getStr(ctx, K_PATH, DEF_PATH).trim().trim('/').ifBlank { DEF_PATH }
     private fun token(ctx: Context) = DlSettings.getStr(ctx, K_TOKEN, "").trim()
     private fun finalName(ctx: Context) = path(ctx).substringAfterLast('/')
+
+    /** Ek upload ka target: kaunsi file uthani, repo me kis naam se jani, version kahan rakhni. */
+    private class Target(
+        val pat: String, val fin: String, val path: String, val verDir: String,
+        val kDone: String, val kVer: String, val watch: Boolean, val need: String?
+    )
+
+    private fun targets(ctx: Context): List<Target> = listOf(
+        Target(pattern(ctx), finalName(ctx), path(ctx), VER_DIR, K_DONE, K_VER, true, null),
+        Target(LION_PAT, LION_PATH, LION_PATH, LION_VER_DIR, "gh_done_lion", "gh_ver_lion", false, LION_NEED)
+    )
 
     fun last(ctx: Context): String = DlSettings.getStr(ctx, K_LAST, "")
     fun setLast(ctx: Context, msg: String) {
@@ -106,18 +124,22 @@ object GitDeploy {
         return Regex(sb.toString(), RegexOption.IGNORE_CASE)
     }
 
-    private fun doneSet(ctx: Context): MutableList<String> =
-        DlSettings.getStr(ctx, K_DONE, "").split('\n').filter { it.isNotEmpty() }.toMutableList()
+    private fun doneSet(ctx: Context, t: Target): MutableList<String> =
+        DlSettings.getStr(ctx, t.kDone, "").split('\n').filter { it.isNotEmpty() }.toMutableList()
 
-    private fun markDone(ctx: Context, sig: String) {
-        val l = doneSet(ctx)
+    private fun markDone(ctx: Context, t: Target, sig: String) {
+        val l = doneSet(ctx, t)
         l.add(sig)
         while (l.size > 50) l.removeAt(0)
-        DlSettings.setStr(ctx, K_DONE, l.joinToString("\n"))
+        DlSettings.setStr(ctx, t.kDone, l.joinToString("\n"))
     }
 
-    private fun zipProblem(f: File): String? = try {
-        java.util.zip.ZipFile(f).use { if (it.size() == 0) "zip khaali hai" else null }
+    private fun zipProblem(f: File, need: String? = null): String? = try {
+        java.util.zip.ZipFile(f).use { z ->
+            if (z.size() == 0) "zip khaali hai"
+            else if (need != null && z.getEntry(need) == null) "zip me $need nahi mila"
+            else null
+        }
     } catch (e: Exception) {
         "zip poori nahi / kharab hai"
     }
@@ -181,18 +203,26 @@ object GitDeploy {
             setLast(ctx, "❌ \"All files access\" permission do (Settings se)")
             return true
         }
+        var allOk = true
+        for (t in targets(ctx)) {
+            if (!tickOne(ctx, seen, t)) allOk = false
+        }
+        return allOk
+    }
+
+    private fun tickOne(ctx: Context, seen: HashMap<String, LongArray>, t: Target): Boolean {
         val dir = File(srcDir(ctx))
-        val rx = globRegex(pattern(ctx))
+        val rx = globRegex(t.pat)
         val list = dir.listFiles { f -> f.isFile && rx.matches(f.name) } ?: return true
         val f = list.maxByOrNull { it.lastModified() } ?: return true   // sabse nayi
-        val fin = finalName(ctx)
+        val fin = t.fin
         val sig = f.name + "|" + f.length() + "|" + f.lastModified()
-        val done = doneSet(ctx)
+        val done = doneSet(ctx, t)
 
         // Ye file pehle hi upload ho chuki hai: bas safai (purani hatao, naam theek karo) agar baaki ho.
         if (done.contains(sig)) {
             val verRx = Regex("^" + Regex.escape(stem(fin)) + "\\d+\\." + Regex.escape(ext(fin)) + "$", RegexOption.IGNORE_CASE)
-            if (list.size > 1 || !verRx.matches(f.name)) tidy(ctx, f, list, fin)
+            if (list.size > 1 || !verRx.matches(f.name)) tidy(ctx, t, f, list)
             return true
         }
 
@@ -203,7 +233,7 @@ object GitDeploy {
         }
         s[2] = s[2] + 1
         if (s[2] < 2L) return true                    // size 2 round (~3 sec) same ho tab hi
-        val bad = zipProblem(f) ?: if (f.length() > MAX_BYTES) "file 25 MB se badi hai" else null
+        val bad = zipProblem(f, t.need) ?: if (f.length() > MAX_BYTES) "file 25 MB se badi hai" else null
         if (bad != null) {
             if (s[2] == 8L) {                         // ~20 sec baad bhi kharab to bata do
                 setLast(ctx, "⚠️ ${f.name}: $bad")
@@ -211,8 +241,8 @@ object GitDeploy {
             }
             return true
         }
-        val ok = upload(ctx, f, sig, list, fin)
-        if (ok) seen.clear()
+        val ok = upload(ctx, t, f, sig, list)
+        if (ok) seen.remove(f.name)
         return ok
     }
 
@@ -234,8 +264,8 @@ object GitDeploy {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun verList(ctx: Context): MutableList<Pair<Int, String>> =
-        DlSettings.getStr(ctx, K_VER, "").split('\n').mapNotNull {
+    private fun verList(ctx: Context, t: Target): MutableList<Pair<Int, String>> =
+        DlSettings.getStr(ctx, t.kVer, "").split('\n').mapNotNull {
             val p = it.split('|')
             val n = p.getOrNull(0)?.toIntOrNull()
             val h = p.getOrNull(1)
@@ -246,10 +276,11 @@ object GitDeploy {
      * SimpleBrowserVersions me pehle se bani sabse badi version number (settings reset ho gayi ho tab bhi).
      * Download folder nahi dekhte: wahan AI ka diya naam number ko galat ghuma deta.
      */
-    private fun maxVersionOnDisk(ctx: Context, fin: String): Int {
+    private fun maxVersionOnDisk(ctx: Context, t: Target): Int {
+        val fin = t.fin
         val rx = Regex("^" + Regex.escape(stem(fin)) + "(\\d+)\\." + Regex.escape(ext(fin)) + "$", RegexOption.IGNORE_CASE)
         var m = 0
-        File(File(srcDir(ctx)), VER_DIR).listFiles()?.forEach { f ->
+        File(File(srcDir(ctx)), t.verDir).listFiles()?.forEach { f ->
             rx.find(f.name)?.groupValues?.get(1)?.toIntOrNull()?.let { if (it > m) m = it }
         }
         return m
@@ -257,33 +288,33 @@ object GitDeploy {
 
     /** Is file ka version number: same content pehle aaya ho to wahi number, nahi to agla naya number. */
     @Synchronized
-    private fun versionOf(ctx: Context, f: File, fin: String): Int {
+    private fun versionOf(ctx: Context, t: Target, f: File): Int {
         val h = sha256(f)
-        val l = verList(ctx)
+        val l = verList(ctx, t)
         l.firstOrNull { it.second == h }?.let { return it.first }
-        val n = maxOf(l.maxOfOrNull { it.first } ?: 0, maxVersionOnDisk(ctx, fin)) + 1
+        val n = maxOf(l.maxOfOrNull { it.first } ?: 0, maxVersionOnDisk(ctx, t)) + 1
         l.add(Pair(n, h))
-        DlSettings.setStr(ctx, K_VER, l.joinToString("\n") { it.first.toString() + "|" + it.second })
+        DlSettings.setStr(ctx, t.kVer, l.joinToString("\n") { it.first.toString() + "|" + it.second })
         return n
     }
 
-    private fun versionName(ctx: Context, f: File, fin: String): String =
-        stem(fin) + versionOf(ctx, f, fin) + "." + ext(fin)
+    private fun versionName(ctx: Context, t: Target, f: File): String =
+        stem(t.fin) + versionOf(ctx, t, f) + "." + ext(t.fin)
 
     /**
      * Upload ke baad: nayi `keep` ka naam `SimpleBrowser<N>.zip` kar do (Download me yahi latest rehti hai),
      * uski ek copy `SimpleBrowserVersions/` me rakho, aur baaki purani matching files wahin bhej do.
      * Kuch delete nahi hota — sirf wo file jiska bilkul same content pehle se SimpleBrowserVersions me ho.
      */
-    private fun tidy(ctx: Context, keep: File, all: Array<File>, fin: String): String {
-        val vdir = File(keep.parentFile, VER_DIR)
+    private fun tidy(ctx: Context, t: Target, keep: File, all: Array<File>): String {
+        val vdir = File(keep.parentFile, t.verDir)
         vdir.mkdirs()
         val parts = ArrayList<String>()
         var moved = 0
         for (o in all) {
             if (o.absolutePath == keep.absolutePath) continue
             try {
-                val dest = File(vdir, versionName(ctx, o, fin))
+                val dest = File(vdir, versionName(ctx, t, o))
                 if (dest.exists()) {
                     o.delete()                       // same content pehle se bachi hai
                 } else if (o.renameTo(dest) || (runCatching { o.copyTo(dest, false); o.delete() }.isSuccess)) {
@@ -292,8 +323,8 @@ object GitDeploy {
             } catch (_: Throwable) {
             }
         }
-        if (moved > 0) parts.add("$moved purani SimpleBrowserVersions me")
-        val vname = versionName(ctx, keep, fin)
+        if (moved > 0) parts.add("$moved purani ${t.verDir} me")
+        val vname = versionName(ctx, t, keep)
         try {
             val cp = File(vdir, vname)
             if (!cp.exists()) keep.copyTo(cp, false)
@@ -306,7 +337,7 @@ object GitDeploy {
             if (target.exists() && !target.delete()) {
                 parts.add("naam badal nahi payi")
             } else if (keep.renameTo(target)) {
-                markDone(ctx, vname + "|" + len + "|" + mod)
+                markDone(ctx, t, vname + "|" + len + "|" + mod)
                 parts.add("naam $vname kiya")
             } else {
                 parts.add("naam badal nahi payi")
@@ -315,7 +346,8 @@ object GitDeploy {
         return parts.joinToString(", ")
     }
 
-    private fun upload(ctx: Context, f: File, sig: String, all: Array<File>, fin: String): Boolean {
+    private fun upload(ctx: Context, t: Target, f: File, sig: String, all: Array<File>): Boolean {
+        val fin = t.fin
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lion:gitdeploy")
         wl.acquire(10L * 60 * 1000)
@@ -330,9 +362,9 @@ object GitDeploy {
                 setLast(ctx, "❌ Repo daalo, jaise owner/repo (⚙ settings me)")
                 return false
             }
-            val path = path(ctx)
+            val path = t.path
             val br = branch(ctx)
-            setLast(ctx, "⬆ ${f.name} → ${versionName(ctx, f, fin)} GitHub par ja rahi hai…")
+            setLast(ctx, "⬆ ${f.name} → ${versionName(ctx, t, f)} GitHub par ja rahi hai…")
 
             val base = contentsUrl(repo, path)
             val getUrl = if (br.isEmpty()) base else base + "?ref=" + enc(br)
@@ -352,7 +384,7 @@ object GitDeploy {
             }
 
             val stamp = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.US).format(Date())
-            val vname = versionName(ctx, f, fin)
+            val vname = versionName(ctx, t, f)
             val vnum = vname.removePrefix(stem(fin)).removeSuffix("." + ext(fin))
             val j = JSONObject()
             j.put("message", "Update $fin (v$vnum, $stamp)")
@@ -365,12 +397,13 @@ object GitDeploy {
                 return false
             }
 
-            markDone(ctx, sig)
-            startWatch(ctx, repo, tok)
-            val note = tidy(ctx, f, all, fin)
+            markDone(ctx, t, sig)
+            if (t.watch) startWatch(ctx, repo, tok)
+            val note = tidy(ctx, t, f, all)
             val extra = if (note.isEmpty()) "" else " ($note)"
             val where = "$repo/$path" + (if (br.isEmpty()) "" else " [$br]")
-            setLast(ctx, "✅ $vname (${f.name}) → $where$extra — ⏳ build ka intezaar")
+            val wait = if (t.watch) "⏳ build ka intezaar" else "⏳ Windows build GitHub Actions me chalega (Releases → win-N → Lion.exe)"
+            setLast(ctx, "✅ $vname (${f.name}) → $where$extra — $wait")
             result(ctx, "✅ $vname GitHub par pahunch gayi", "${f.name} → $where  (version: $vname)")
             return true
         } catch (e: Exception) {
