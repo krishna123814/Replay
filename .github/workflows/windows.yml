@@ -1,1 +1,56 @@
+name: Build Lion Windows
 
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "LionWindows.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip ko extract karo
+        shell: bash
+        run: |
+          rm -rf _win && mkdir _win
+          unzip -q LionWindows.zip -d _win
+          test -f _win/windows/Lion.csproj || { echo "zip me windows/Lion.csproj nahi mila"; exit 1; }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Lion.exe banao
+        shell: bash
+        run: |
+          dotnet publish _win/windows/Lion.csproj -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:BuildNumber=${{ github.run_number }} -p:GitHubRepo=${{ github.repository }} \
+            -o out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lion-windows
+          path: out/Lion.exe
+
+      - name: GitHub Release banao
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="win-${{ github.run_number }}"
+          gh release create "$TAG" out/Lion.exe \
+            --title "Lion Windows ${{ github.run_number }}" \
+            --notes "Auto build" \
+            --latest=false
+          # sirf latest 5 Windows release rakho, Android (build-) ko mat chhedo
+          gh release list --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith("win-"))][5:][].tagName' | tr -d '\r' | while read -r t; do
+            [ -n "$t" ] && gh release delete "$t" --cleanup-tag -y || true
+          done
