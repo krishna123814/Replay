@@ -49,6 +49,9 @@ import java.util.Locale
  * - LION WINDOWS: `LionWindows*.zip` (ya `Lion Windows(1).zip`) bhi isi tarah uthti hai aur repo ke root me `LionWindows.zip`
  *   ban kar jati hai (windows.yml wahi se Lion.exe banata hai). Iska version alag chalta hai: LionWindows1.zip, 2...
  *   aur purani `Download/LionWindowsVersions/` me. Isme APK-watch nahi hota (Windows build PC ke liye hai).
+ * - LION MONITOR: `LionMonitor*.zip` (ya `Lion Monitor(1).zip`) bhi isi tarah uthti hai aur repo ke root me `LionMonitor.zip`
+ *   ban kar jati hai (monitor.yml wahi se LionMonitor.exe banata hai). Version alag: LionMonitor1.zip, 2...
+ *   aur purani `Download/LionMonitorVersions/` me. Zip me `monitor/LionMonitor.csproj` hona chahiye.
  * - Login GitHub token se (fine-grained token, sirf usi repo par "Contents: Read and write").
  */
 object GitDeploy {
@@ -76,6 +79,10 @@ object GitDeploy {
     const val LION_PATH = "LionWindows.zip"        // repo ke root me (windows.yml isi file par chalta hai)
     const val LION_VER_DIR = "LionWindowsVersions"
     private const val LION_NEED = "windows/Lion.csproj"   // windows.yml ko yahi chahiye
+    const val MON_PAT = "Lion*Monitor*.zip"        // LionMonitor.zip, LionMonitor(1).zip, Lion Monitor(1).zip sab
+    const val MON_PATH = "LionMonitor.zip"         // repo ke root me (monitor.yml isi file par chalta hai)
+    const val MON_VER_DIR = "LionMonitorVersions"
+    private const val MON_NEED = "monitor/LionMonitor.csproj"   // monitor.yml ko yahi chahiye
     private const val MAX_BYTES = 25L * 1024 * 1024     // API se bhejne ki hamari seema (memory me base64 banta hai)
 
     fun on(ctx: Context): Boolean = DlSettings.getBool(ctx, K_ON, false)
@@ -101,7 +108,8 @@ object GitDeploy {
 
     private fun targets(ctx: Context): List<Target> = listOf(
         Target(pattern(ctx), finalName(ctx), path(ctx), VER_DIR, K_DONE, K_VER, true, null),
-        Target(LION_PAT, LION_PATH, LION_PATH, LION_VER_DIR, "gh_done_lion", "gh_ver_lion", false, LION_NEED)
+        Target(LION_PAT, LION_PATH, LION_PATH, LION_VER_DIR, "gh_done_lion", "gh_ver_lion", false, LION_NEED),
+        Target(MON_PAT, MON_PATH, MON_PATH, MON_VER_DIR, "gh_done_mon", "gh_ver_mon", false, MON_NEED)
     )
 
     fun last(ctx: Context): String = DlSettings.getStr(ctx, K_LAST, "")
@@ -402,7 +410,9 @@ object GitDeploy {
             val note = tidy(ctx, t, f, all)
             val extra = if (note.isEmpty()) "" else " ($note)"
             val where = "$repo/$path" + (if (br.isEmpty()) "" else " [$br]")
-            val wait = if (t.watch) "⏳ build ka intezaar" else "⏳ Windows build GitHub Actions me chalega (Releases → win-N → Lion.exe)"
+            val wait = if (t.watch) "⏳ build ka intezaar"
+                else if (t.path == MON_PATH) "⏳ Monitor build GitHub Actions me chalega (Releases → mon-N → LionMonitor.exe)"
+                else "⏳ Windows build GitHub Actions me chalega (Releases → win-N → Lion.exe)"
             setLast(ctx, "✅ $vname (${f.name}) → $where$extra — $wait")
             result(ctx, "✅ $vname GitHub par pahunch gayi", "${f.name} → $where  (version: $vname)")
             return true

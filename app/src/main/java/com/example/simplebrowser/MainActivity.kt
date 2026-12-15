@@ -147,7 +147,7 @@ class MainActivity : AppCompatActivity() {
     // 🐙 Auto Deploy (GitHub): Download me SimpleBrowser*.zip aate hi GitHub repo me
     private fun refreshGitStatus() {
         val tv = findViewById<TextView>(R.id.tvGitStatus) ?: return
-        tv.text = if (GitDeploy.on(this)) GitDeploy.last(this).ifBlank { "Chalu hai — Download me " + GitDeploy.pattern(this) + " / " + GitDeploy.LION_PAT + " ka intezaar" }
+        tv.text = if (GitDeploy.on(this)) GitDeploy.last(this).ifBlank { "Chalu hai — Download me " + GitDeploy.pattern(this) + " / " + GitDeploy.LION_PAT + " / " + GitDeploy.MON_PAT + " ka intezaar" }
         else "Band hai"
     }
 
