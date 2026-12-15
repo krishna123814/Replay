@@ -18,8 +18,8 @@ jobs:
       - name: Zip ko extract karo
         shell: bash
         run: |
-          rm -rf _win && mkdir _win
-          unzip -q LionWindows.zip -d _win
+          rm -rf _win
+          7z x LionWindows.zip -o_win -y > /dev/null
           test -f _win/windows/Lion.csproj || { echo "zip me windows/Lion.csproj nahi mila"; exit 1; }
 
       - uses: actions/setup-dotnet@v4
