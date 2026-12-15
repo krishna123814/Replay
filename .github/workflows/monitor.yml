@@ -1,0 +1,56 @@
+name: Build Lion Monitor
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "LionMonitor.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip ko extract karo
+        shell: bash
+        run: |
+          rm -rf _mon
+          7z x LionMonitor.zip -o_mon -y > /dev/null
+          test -f _mon/monitor/LionMonitor.csproj || { echo "zip me monitor/LionMonitor.csproj nahi mila"; exit 1; }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: LionMonitor.exe banao
+        shell: bash
+        run: |
+          dotnet publish _mon/monitor/LionMonitor.csproj -c Release -r win-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:BuildNumber=${{ github.run_number }} -p:GitHubRepo=${{ github.repository }} \
+            -o out_mon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LionMonitor-windows
+          path: out_mon/LionMonitor.exe
+
+      - name: GitHub Release banao
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="mon-${{ github.run_number }}"
+          gh release create "$TAG" out_mon/LionMonitor.exe \
+            --title "Lion Monitor ${{ github.run_number }}" \
+            --notes "Auto build" \
+            --latest=false
+          # sirf latest 5 Monitor release rakho; Lion (win-) aur Android (build-) ko mat chhedo
+          gh release list --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith("mon-"))][5:][].tagName' | tr -d '\r' | while read -r t; do
+            [ -n "$t" ] && gh release delete "$t" --cleanup-tag -y || true
+          done
