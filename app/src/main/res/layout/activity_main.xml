@@ -263,6 +263,23 @@
         android:layout_marginBottom="4dp"
         android:text="🛡️  Anti-theft (galat password = photo)" />
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="4dp"
+        android:text="Mera Phone"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <Button
+        style="@style/CompactButton"
+        android:id="@+id/btnPhoneLink"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:text="📱  Mera Phone (PC link)" />
+
     <Button
         style="@style/CompactButton"
         android:id="@+id/btnStopFloating"

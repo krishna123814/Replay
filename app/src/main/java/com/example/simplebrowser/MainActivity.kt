@@ -79,6 +79,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnTheft).setOnClickListener {
             startActivity(Intent(this, com.example.simplebrowser.antitheft.TheftActivity::class.java))
         }
+        findViewById<Button>(R.id.btnPhoneLink).setOnClickListener {
+            startActivity(Intent(this, com.example.simplebrowser.phonelink.PhoneLinkActivity::class.java))
+        }
         setupDeploy()
         setupGit()
         findViewById<Button>(R.id.btnShellFloat).setOnClickListener {
