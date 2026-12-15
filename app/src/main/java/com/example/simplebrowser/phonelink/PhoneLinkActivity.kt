@@ -1,6 +1,8 @@
 package com.example.simplebrowser.phonelink
 
 import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -85,9 +87,10 @@ class PhoneLinkActivity : AppCompatActivity() {
             refresh()
         }
         toggle("Notifications PC par", PhoneLink.KEY_NOTIF) { on -> if (on) askNotifAccess() }
-        toggle("PC se clipboard / link / text", PhoneLink.KEY_CLIP) { }
+        toggle("Clipboard / link / text (dono taraf)", PhoneLink.KEY_CLIP) { }
         toggle("File aur photo (dono taraf)", PhoneLink.KEY_FILES) { }
         toggle("Battery aur online status", PhoneLink.KEY_STATUS) { }
+        toggle("PC se phone ki files dekhna", PhoneLink.KEY_BROWSE) { on -> if (on) askFileAccess() }
         button("📤 PC ko file / photo bhejo") {
             val i = Intent(Intent.ACTION_GET_CONTENT)
             i.type = "*/*"
@@ -96,6 +99,7 @@ class PhoneLinkActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             startActivityForResult(i, PICK)
         }
+        button("📋 Phone ka clipboard PC ko bhejo") { sendClipboard() }
         button("Notification access kholo") { openNotifSettings() }
         label(
             "1. Phone ka hotspot chalu karein aur PC ko usse jodein.\n" +
@@ -137,6 +141,21 @@ class PhoneLinkActivity : AppCompatActivity() {
         if (!hasNotifAccess()) openNotifSettings()
     }
 
+    private fun askFileAccess() {
+        if (PhoneBrowse.allowed(this)) return
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+                )
+            } else {
+                requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), PICK)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Settings me Lion ko files ki permission dein", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun openNotifSettings() {
         try {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -165,6 +184,23 @@ class PhoneLinkActivity : AppCompatActivity() {
             Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { list.addAll(it) }
         }
         if (list.isNotEmpty()) offer(list)
+        else if (i.action == Intent.ACTION_SEND) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { sendText(it.toString()) }
+    }
+
+    private fun sendClipboard() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val t = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        if (t.isNullOrBlank()) Toast.makeText(this, "Clipboard khali hai", Toast.LENGTH_SHORT).show()
+        else sendText(t)
+    }
+
+    private fun sendText(t: String) {
+        if (!PhoneLink.flag(this, PhoneLink.KEY_CLIP)) {
+            Toast.makeText(this, "Clipboard / link / text OFF hai", Toast.LENGTH_SHORT).show()
+            return
+        }
+        PhoneLink.addText(t)
+        Toast.makeText(this, "PC ko jayega (PC par Lion chalu ho)", Toast.LENGTH_SHORT).show()
     }
 
     @Deprecated("Deprecated in Java")

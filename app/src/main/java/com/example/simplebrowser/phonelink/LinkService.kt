@@ -189,6 +189,8 @@ class LinkService : Service() {
                 "put" -> put(q)
                 "get" -> get(q, res)
                 "done" -> PhoneLink.removeOffer(q.getString("id"))
+                "ls", "read" -> browse(q, res)
+                "textdone" -> PhoneLink.removeText(q.getLong("id"))
                 else -> res.put("error", "Phone par Lion update karein")
             }
         } catch (e: Exception) {
@@ -197,15 +199,29 @@ class LinkService : Service() {
         return res
     }
 
+    private fun browse(q: JSONObject, res: JSONObject) {
+        if (!PhoneLink.flag(this, PhoneLink.KEY_BROWSE)) {
+            throw IllegalStateException("Phone par \"PC se phone ki files dekhna\" ON karein")
+        }
+        if (!PhoneBrowse.allowed(this)) throw IllegalStateException("Phone par Lion ko files ki permission dein")
+        @Suppress("DEPRECATION")
+        val root = Environment.getExternalStorageDirectory()
+        val path = q.getString("path")
+        if (q.getString("op") == "ls") PhoneBrowse.list(root, path, res)
+        else PhoneBrowse.read(root, path, q.getLong("offset"), res)
+    }
+
     private fun poll(q: JSONObject, res: JSONObject) {
         val after = if (q.optString("sess") == PhoneLink.session) q.optLong("after") else 0L
         val notif = q.optBoolean("notif") && PhoneLink.flag(this, PhoneLink.KEY_NOTIF)
         val files = q.optBoolean("files") && PhoneLink.flag(this, PhoneLink.KEY_FILES)
+        val wantText = q.optBoolean("texts") && PhoneLink.flag(this, PhoneLink.KEY_CLIP)
         val end = System.currentTimeMillis() + if (q.optBoolean("quick")) 0 else 15000
         synchronized(PhoneLink.lock) {
             while (System.currentTimeMillis() < end) {
                 if (notif && PhoneLink.notesAfter(after).isNotEmpty()) break
                 if (files && PhoneLink.offers().isNotEmpty()) break
+                if (wantText && PhoneLink.texts().isNotEmpty()) break
                 val left = end - System.currentTimeMillis()
                 if (left > 0) PhoneLink.lock.wait(left)
             }
@@ -224,6 +240,11 @@ class LinkService : Service() {
             for (o in PhoneLink.offers()) list.put(JSONObject().put("id", o.id).put("name", o.name))
         }
         res.put("sess", PhoneLink.session).put("events", events).put("files", list)
+        val texts = JSONArray()
+        if (wantText) {
+            for (t in PhoneLink.texts()) texts.put(JSONObject().put("id", t.seq).put("text", t.text))
+        }
+        res.put("texts", texts)
         if (PhoneLink.flag(this, PhoneLink.KEY_STATUS)) {
             val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             if (b != null) {

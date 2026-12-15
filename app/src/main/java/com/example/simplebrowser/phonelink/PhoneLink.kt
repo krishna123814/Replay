@@ -17,6 +17,7 @@ object PhoneLink {
     const val KEY_CLIP = "clip"
     const val KEY_FILES = "files"
     const val KEY_STATUS = "status"
+    const val KEY_BROWSE = "browse"
 
     class Note(val seq: Long, val app: String, val title: String, val text: String)
     class Offer(val id: String, val name: String, val file: File)
@@ -27,6 +28,7 @@ object PhoneLink {
     private var seq = 0L
     private val notes = ArrayList<Note>()
     private val offers = ArrayList<Offer>()
+    private val texts = ArrayList<Note>()
 
     @Volatile
     var running = false
@@ -36,7 +38,7 @@ object PhoneLink {
 
     fun prefs(c: Context) = c.getSharedPreferences("phone_link", Context.MODE_PRIVATE)
 
-    fun flag(c: Context, k: String) = prefs(c).getBoolean(k, k != KEY_ON)
+    fun flag(c: Context, k: String) = prefs(c).getBoolean(k, k != KEY_ON && k != KEY_BROWSE)
 
     fun setFlag(c: Context, k: String, v: Boolean) = prefs(c).edit().putBoolean(k, v).apply()
 
@@ -75,6 +77,21 @@ object PhoneLink {
     fun removeOffer(id: String) = synchronized(lock) {
         offers.filter { it.id == id }.forEach { it.file.delete() }
         offers.removeAll { it.id == id }
+        Unit
+    }
+
+    /** Phone se PC ko bheja text / link; PC ke "textdone" tak rakha jata hai. */
+    fun addText(value: String) = synchronized(lock) {
+        seq++
+        texts.add(Note(seq, "", "", value.take(100000)))
+        while (texts.size > 20) texts.removeAt(0)
+        lock.notifyAll()
+    }
+
+    fun texts(): List<Note> = synchronized(lock) { ArrayList(texts) }
+
+    fun removeText(id: Long) = synchronized(lock) {
+        texts.removeAll { it.seq == id }
         Unit
     }
 
