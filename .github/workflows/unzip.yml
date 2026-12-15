@@ -81,7 +81,7 @@ jobs:
             --title "Lion build $VC" \
             --notes "Auto build $VC" \
             --latest
-          # sirf latest 5 release rakho
-          gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | while read -r t; do
+          # sirf latest 5 Android (build-) release rakho, Windows (win-) ko mat chhedo
+          gh release list --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith("build-"))][5:][].tagName' | while read -r t; do
             [ -n "$t" ] && gh release delete "$t" --cleanup-tag -y || true
           done
