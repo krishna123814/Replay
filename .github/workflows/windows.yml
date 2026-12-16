@@ -40,6 +40,59 @@ jobs:
           name: Lion-windows
           path: out/Lion.exe
 
+      # Lion.exe ko asli Windows par chalakar check karo (PC ki zarurat nahi)
+      - name: Smoke test - Lion chali ya nahi
+        id: smoke
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "Lion"
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          $exe = Join-Path $PWD "out\Lion.exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 30
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path $PWD "smoke\screen.png"))
+          } catch { "Screenshot nahi ban paya: $_" }
+          $log = Join-Path $dir "lion.log"
+          $text = ""
+          if (Test-Path $log) { $text = Get-Content $log -Raw; Copy-Item $log smoke\lion.log }
+          $p.Refresh()
+          $alive = -not $p.HasExited
+          $checks = [ordered]@{
+            "Lion.exe 30 second baad bhi chal rahi hai" = $alive
+            "Window screen par aayi"                    = [bool]($text -match "Window screen par aa gayi")
+            "WebView2 browser tab taiyar"               = [bool]($text -match "WebView2 tab taiyar")
+            "Log me koi error nahi"                     = -not ($text -match "ERROR @")
+          }
+          $failed = $false
+          $out = @("## Lion smoke test", "")
+          foreach ($k in $checks.Keys) {
+            if ($checks[$k]) { $out += "- OK: $k" } else { $out += "- FAIL: $k"; $failed = $true }
+          }
+          $out += ""
+          $out += "### lion.log"
+          $out += '```'
+          if ($text) { $out += ($text -split "`n" | Select-Object -First 80) } else { $out += "lion.log bana hi nahi" }
+          $out += '```'
+          $out | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          $out | ForEach-Object { Write-Host $_ }
+          if ($alive) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          if ($failed) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lion-smoke-test
+          path: smoke/
+          if-no-files-found: ignore
+
       - name: GitHub Release banao
         shell: bash
         env:
