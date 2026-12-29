@@ -100,6 +100,24 @@ class PhoneLinkActivity : AppCompatActivity() {
             startActivityForResult(i, PICK)
         }
         button("📋 Phone ka clipboard PC ko bhejo") { sendClipboard() }
+        button("▶ Copy kiya link PC par chalao (YouTube bhi)") {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val t = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            val url = Regex("https?://\\S+").find(t)?.value
+            if (url == null) Toast.makeText(this, "Pehle video ka link copy karein", Toast.LENGTH_SHORT).show()
+            else sendText("lionplay:$url")
+        }
+        button("🖥 Phone ki screen PC par dikhao") {
+            startLink()
+            val mp = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+            @Suppress("DEPRECATION")
+            startActivityForResult(mp.createScreenCaptureIntent(), CAST)
+        }
+        button("⏹ Screen dikhana band karo") { stopService(Intent(this, ScreenService::class.java)) }
+        button("💻 PC ki screen yahan dekho") {
+            startLink()
+            startActivity(Intent(this, PcScreenActivity::class.java))
+        }
         button("Notification access kholo") { openNotifSettings() }
         label(
             "1. Phone ka hotspot chalu karein aur PC ko usse jodein.\n" +
@@ -184,7 +202,16 @@ class PhoneLinkActivity : AppCompatActivity() {
             Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { list.addAll(it) }
         }
         if (list.isNotEmpty()) offer(list)
-        else if (i.action == Intent.ACTION_SEND) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { sendText(it.toString()) }
+        else if (i.action == Intent.ACTION_SEND) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let {
+            val url = Regex("https?://\\S+").find(it.toString())?.value
+            if (url == null) sendText(it.toString())
+            else {
+                PhoneLink.setFlag(this, PhoneLink.KEY_ON, true)
+                startLink()
+                sendText("lionplay:$url")
+                finish()
+            }
+        }
     }
 
     private fun sendClipboard() {
@@ -207,6 +234,11 @@ class PhoneLinkActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CAST) {
+            if (resultCode == RESULT_OK && data != null) ContextCompat.startForegroundService(this,
+                Intent(this, ScreenService::class.java).putExtra("code", resultCode).putExtra("data", data))
+            return
+        }
         if (requestCode != PICK || resultCode != RESULT_OK || data == null) return
         val list = ArrayList<Uri>()
         val clip = data.clipData
@@ -251,5 +283,6 @@ class PhoneLinkActivity : AppCompatActivity() {
 
     companion object {
         private const val PICK = 41
+        private const val CAST = 42
     }
 }

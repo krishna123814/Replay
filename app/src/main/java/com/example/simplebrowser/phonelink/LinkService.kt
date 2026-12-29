@@ -190,7 +190,22 @@ class LinkService : Service() {
                 "get" -> get(q, res)
                 "done" -> PhoneLink.removeOffer(q.getString("id"))
                 "ls", "read" -> browse(q, res)
+                "screen" -> {
+                    res.put("share", Screen.shareId)
+                    val j = Screen.phoneJpeg
+                    if (j != null) res.put("jpg", Base64.encodeToString(j, Base64.NO_WRAP))
+                }
+                "pcframe" -> {
+                    val j = Base64.decode(q.getString("jpg"), Base64.DEFAULT)
+                    android.graphics.BitmapFactory.decodeByteArray(j, 0, j.size)?.let { Screen.onPcFrame?.invoke(it) }
+                    res.put("go", Screen.wantPc)
+                    synchronized(Screen.input) {
+                        res.put("input", JSONArray(Screen.input))
+                        Screen.input.clear()
+                    }
+                }
                 "textdone" -> PhoneLink.removeText(q.getLong("id"))
+                "offalert" -> OfflineAlert.add(this, q.getString("text"))
                 else -> res.put("error", "Phone par Lion update karein")
             }
         } catch (e: Exception) {
@@ -219,6 +234,8 @@ class LinkService : Service() {
         val end = System.currentTimeMillis() + if (q.optBoolean("quick")) 0 else 15000
         synchronized(PhoneLink.lock) {
             while (System.currentTimeMillis() < end) {
+                if (Screen.wantPc && !q.optBoolean("pcbusy")) break
+                if (Screen.shareId != 0L && q.optLong("shown") != Screen.shareId) break
                 if (notif && PhoneLink.notesAfter(after).isNotEmpty()) break
                 if (files && PhoneLink.offers().isNotEmpty()) break
                 if (wantText && PhoneLink.texts().isNotEmpty()) break
@@ -245,6 +262,8 @@ class LinkService : Service() {
             for (t in PhoneLink.texts()) texts.put(JSONObject().put("id", t.seq).put("text", t.text))
         }
         res.put("texts", texts)
+        res.put("wantpc", Screen.wantPc)
+        res.put("share", Screen.shareId)
         if (PhoneLink.flag(this, PhoneLink.KEY_STATUS)) {
             val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             if (b != null) {
@@ -349,6 +368,13 @@ class LinkService : Service() {
     }
 
     companion object {
+        /** Phone restart / app update ke baad: "PC link chalu" ON ho to link apne aap chalu. */
+        fun startIfOn(c: Context) {
+            if (PhoneLink.flag(c, PhoneLink.KEY_ON)) {
+                androidx.core.content.ContextCompat.startForegroundService(c, Intent(c, LinkService::class.java))
+            }
+        }
+
         private const val CH = "phone_link"
         private const val CH_IN = "phone_link_in"
         private const val ID = 7421

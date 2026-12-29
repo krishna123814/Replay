@@ -477,6 +477,7 @@ class DownloadBootReceiver : BroadcastReceiver() {
     // BOOT_COMPLETED / MY_PACKAGE_REPLACED: alarms dobara lagao
     override fun onReceive(context: Context, intent: Intent) {
         Downloader.rescheduleAll(context)
+        try { com.example.simplebrowser.phonelink.LinkService.startIfOn(context) } catch (_: Throwable) { }
         try { com.example.simplebrowser.deploy.AutoDeploy.startIfOn(context) } catch (_: Throwable) { }
         try { com.example.simplebrowser.antitheft.TheftEngine.onBoot(context) } catch (_: Throwable) { }
     }
