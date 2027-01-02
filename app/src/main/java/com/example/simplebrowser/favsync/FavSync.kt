@@ -73,6 +73,12 @@ object FavSync {
         .replace(Regex("\\s*\\(\\d+\\)$"), "").replace(Regex("_\\d{3,4}p$"), "")
         .lowercase().filter { it.isLetterOrDigit() }
 
+    /** Link me English naam hota hai (title Hindi me aaye tab bhi): .../videos/<naam>-<id> */
+    private fun slug(link: String) = key(link.trimEnd('/').substringAfterLast('/').substringBeforeLast('-'))
+
+    private fun sameSlug(file: String, s: String) =
+        s.isNotEmpty() && (file == s || (minOf(file.length, s.length) >= 30 && (file.startsWith(s) || s.startsWith(file))))
+
     /** Poora naam same, ya lamba naam beech se kata hua (kam se kam 40 akshar same). */
     private fun same(a: String, b: String) =
         a == b || (minOf(a.length, b.length) >= 40 && (a.startsWith(b) || b.startsWith(a)))
@@ -316,7 +322,8 @@ object FavSync {
         var byHist = 0
         var fresh = found.entries.filter {
             val k = key(nameOf(it.key, it.value.second))
-            val hit = have.any { h -> same(h, k) }
+            val s = slug(it.value.first)
+            val hit = have.any { h -> same(h, k) || sameSlug(h, s) }
             if (hit) byName++
             else if (vid(it.value.first) in saved) byHist++
             !hit && vid(it.value.first) !in saved && it.value.first !in busy
@@ -326,8 +333,9 @@ object FavSync {
         out.add("Kul alag videos: ${found.size}")
         // Lambai se milaan: sirf wahi HF files jo naam se kisi se nahi mili
         val favKeys = found.entries.map { key(nameOf(it.key, it.value.second)) }
+        val slugs = found.values.map { slug(it.first) }
         val loose = ServerSync.filePaths(c, "hf", dir)
-            .filter { p -> val h = key(p.substringAfterLast('/')); favKeys.none { same(h, it) } }
+            .filter { p -> val h = key(p.substringAfterLast('/')); favKeys.none { same(h, it) } && slugs.none { sameSlug(h, it) } }
         log(c, "${loose.size} na-mili HF files ki lambai padh raha")
         val deadline = System.currentTimeMillis() + 5 * 60 * 1000L
         val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
@@ -352,7 +360,7 @@ object FavSync {
         for (e in fresh) {
             val k = key(e.value.second)
             val f = len.keys.firstOrNull { p ->
-                p !in used && near(e.key, len.getValue(p), 2) && key(p.substringAfterLast('/')).commonPrefixWith(k).length >= 12
+                p !in used && near(e.key, len.getValue(p), 2) && key(p.substringAfterLast('/')).let { h -> h.commonPrefixWith(k).length >= 12 || h.commonPrefixWith(slug(e.value.first)).length >= 12 }
             } ?: continue
             used.add(f); sure.add(e.key)
         }
@@ -368,7 +376,7 @@ object FavSync {
         // Saboot ke liye poori list phone ke Download folder me
         try {
             val keys = found.entries.map { key(nameOf(it.key, it.value.second)) }
-            val unused = files.filter { f -> val h = key(f); keys.none { same(h, it) } }
+            val unused = files.filter { f -> val h = key(f); keys.none { same(h, it) } && found.values.none { sameSlug(h, slug(it.first)) } }
             java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "favourites_milaan.txt")
                 .writeText("== HF par NAHI maani gayi favourites (${fresh.size}) ==\n" +
                     fresh.joinToString("\n") { "${it.value.second}  |  ${it.value.first}" } +
