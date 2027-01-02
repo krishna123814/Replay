@@ -232,7 +232,7 @@ object FavSync {
         for (e in fresh) {
             val last = hist.firstOrNull { it.url == e.value.first } ?: continue
             if (last.state in listOf("error", "lost", "cancelled"))
-                why.add("• ${nameOf(e.key, e.value.second).take(50)}: ${last.err.ifEmpty { last.state }.take(150)}")
+                why.add("• ${nameOf(e.key, e.value.second).take(50)}: ${last.error.ifEmpty { last.state }.take(150)}")
         }
         var result = "Favourites: ${found.size}, HF par nahi: ${fresh.size}"
         if (!preview) {
