@@ -894,18 +894,18 @@ object ServerSync {
 
     /** Sirf subfolders ke naam. Error par IOException. */
     /** Auto save: ek video HF par. Queue bhari ho (429) to ruk ke dobara. */
-    fun sendToHf2(ctx: Context, path: String, spec: DlSpec): Boolean {
+    fun sendToHf2(ctx: Context, path: String, spec: DlSpec): String? {
         val app = ctx.applicationContext
         var tries = 0
         while (true) {
             try {
                 val id = postOne(app, "hf", path, spec, 0, "skip")
                 histAdd(app, id, spec.name, spec.url, "hf", path, 0)
-                return true
+                return null
             } catch (e: HttpErr) {
-                if (e.code != 429 || ++tries > 60) return false
+                if (e.code != 429 || ++tries > 60) return "HTTP ${e.code} ${e.message.orEmpty()}"
                 Thread.sleep(10_000)
-            } catch (e: Throwable) { return false }
+            } catch (e: Throwable) { return e.message ?: e.javaClass.simpleName }
         }
     }
 

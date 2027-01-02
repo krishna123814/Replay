@@ -73,26 +73,65 @@ object FavSync {
         .lowercase().filter { it.isLetterOrDigit() }.take(45)
 
     private const val JS = """(function(){
-      var v=[],p=[];
+      var root='/my/favorites/videos', v=[], pl=[], max=1, locked=0;
+      var here=location.pathname.replace(/\/\d+\/?$/,'').replace(/\/$/,'');
       document.querySelectorAll('a[href]').forEach(function(a){
         var u; try{u=new URL(a.href)}catch(e){return}
         if(u.host!==location.host)return;
-        if(u.pathname.indexOf('/my/favorites/videos')===0){p.push(u.origin+u.pathname+u.search);return}
-        if(u.pathname.indexOf('/videos/')===0){
+        var path=u.pathname.replace(/\/$/,'');
+        if(/^\/my\/favorites\/videos\/[0-9a-f]{24}[^\/]*$/.test(path)) pl.push(u.origin+path);
+        if(here!==root && path.indexOf(here+'/')===0){var n=parseInt(path.slice(here.length+1),10); if(n>max)max=n}
+        if(path.indexOf('/videos/')===0){
           var i=a.querySelector('img');
-          v.push({u:u.origin+u.pathname,t:(a.getAttribute('title')||(i&&i.alt)||a.textContent||'').trim()})
+          v.push({u:u.origin+path,t:(a.getAttribute('title')||(i&&i.alt)||a.textContent||'').trim()})
         }
       });
-      return JSON.stringify({at:location.pathname,v:v,p:p})
+      document.querySelectorAll('body *').forEach(function(e){
+        if(e.children.length===0 && /not available in your country/i.test(e.textContent))locked++
+      });
+      var h=document.querySelector('h1'), t=h?h.parentElement.textContent.trim():'', m=t.match(/(\d+)\s*$/);
+      return JSON.stringify({at:location.pathname,v:v,pl:pl,max:max,locked:locked,
+        name:h?h.textContent.replace(/\d+\s*$/,'').trim():'',total:m?parseInt(m[1],10):0})
     })()"""
 
-    /** Chhupe WebView me saare favourites page (sub group + page 2,3..) padho. id -> (link, title) */
+    private class Scan(val videos: LinkedHashMap<String, Pair<String, String>>, val lines: List<String>)
+
+    /** Page kholo aur videos ki ginti tikne tak ruko. Na khule to null. */
+    private fun load(main: Handler, web: WebView, url: String): JSONObject? {
+        repeat(2) {
+            main.post { web.loadUrl(url) }
+            Thread.sleep(3000)
+            var last = -1
+            for (t in 0 until 18) {
+                Thread.sleep(1500)
+                val latch = CountDownLatch(1)
+                var res = ""
+                main.post {
+                    web.evaluateJavascript(JS) { r ->
+                        res = try { org.json.JSONTokener(r).nextValue() as String } catch (e: Exception) { "" }
+                        latch.countDown()
+                    }
+                }
+                if (!latch.await(10, TimeUnit.SECONDS) || res.isEmpty()) continue
+                val o = JSONObject(res)
+                val want = android.net.Uri.parse(url).path?.trimEnd('/') ?: ""
+                val at = o.optString("at").trimEnd('/')
+                if (at.isNotEmpty() && !at.startsWith("/my/")) throw Exception("login nahi hai, ek baar browser me login karo")
+                if (at != want && !(want.endsWith("/1") && at == want.dropLast(2))) continue
+                val n = o.getJSONArray("v").length() + o.getInt("locked") + o.getJSONArray("pl").length()
+                if (n > 0 && n == last) return o
+                last = n
+            }
+        }
+        return null
+    }
+
+    /** Har playlist ke saare page (/2, /3 ...) padho. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun scan(c: Context): Map<String, Pair<String, String>> {
+    private fun scan(c: Context): Scan {
         val main = Handler(Looper.getMainLooper())
         var web: WebView? = null
-        var done = CountDownLatch(1)
-        var result = ""
+        val ready = CountDownLatch(1)
         main.post {
             web = WebView(c).apply {
                 settings.javaScriptEnabled = true
@@ -103,69 +142,118 @@ object FavSync {
                 layout(0, 0, 1080, 4000)
                 webViewClient = WebViewClient()
             }
+            ready.countDown()
         }
         val found = LinkedHashMap<String, Pair<String, String>>()
-        val queue = ArrayList<String>()
-        queue.add(DlSettings.getStr(c, K_URL, DEF_URL))
+        val lines = ArrayList<String>()
         try {
-            var n = 0
-            while (n < queue.size && n < 200) {
-                done = CountDownLatch(1); result = ""
-                val url = queue[n++]
-                val latch = done
-                main.post { web?.loadUrl(url) }
-                Thread.sleep(8000)
-                main.post {
-                    web?.evaluateJavascript(JS) { r ->
-                        result = try { org.json.JSONTokener(r).nextValue() as String } catch (e: Exception) { "" }
-                        latch.countDown()
+            ready.await(20, TimeUnit.SECONDS)
+            val w = web ?: throw Exception("WebView nahi bana")
+            val home = load(main, w, DlSettings.getStr(c, K_URL, DEF_URL)) ?: throw Exception("favourites page load nahi hua")
+            val pl = home.getJSONArray("pl")
+            val lists = (0 until pl.length()).map { pl.getString(it) }.distinct()
+            if (lists.isEmpty()) throw Exception("koi playlist nahi mili (page ka design alag ho sakta hai)")
+            for (base in lists) {
+                var page = 1; var max = 1; var total = 0; var locked = 0
+                var name = base.substringAfterLast('/').substringAfter('-')
+                val ids = HashSet<String>()
+                val bad = ArrayList<Int>()
+                while (page <= max && page <= 100) {
+                    val o = load(main, w, if (page == 1) base else "$base/$page")
+                    if (o == null) { bad.add(page); page++; continue }
+                    max = maxOf(max, o.getInt("max"))
+                    locked += o.getInt("locked")
+                    if (page == 1) { total = o.getInt("total"); if (o.getString("name").isNotEmpty()) name = o.getString("name") }
+                    val v = o.getJSONArray("v")
+                    for (i in 0 until v.length()) {
+                        val link = v.getJSONObject(i).getString("u")
+                        val id = link.substringAfterLast('-')
+                        ids.add(id)
+                        val title = v.getJSONObject(i).optString("t").replace(Regex("[\\\\/:*?\"<>|\\s]+"), " ").trim().take(80)
+                        if (title.length >= (found[id]?.second?.length ?: 0)) found[id] = link to title
                     }
+                    page++
                 }
-                if (!latch.await(20, TimeUnit.SECONDS) || result.isEmpty()) throw Exception("page load nahi hua")
-                val o = JSONObject(result)
-                if (!o.optString("at").startsWith("/my/")) throw Exception("login nahi hai, ek baar browser me login karo")
-                val v = o.getJSONArray("v")
-                for (i in 0 until v.length()) {
-                    val link = v.getJSONObject(i).getString("u")
-                    val id = link.trimEnd('/').substringAfterLast('-')
-                    val title = v.getJSONObject(i).optString("t").replace(Regex("[\\\\/:*?\"<>|\\s]+"), " ").trim().take(80)
-                    val old = found[id]?.second ?: ""
-                    if (old.isEmpty() || title.length > old.length) found[id] = link to title
-                }
-                val p = o.getJSONArray("p")
-                for (i in 0 until p.length()) if (p.getString(i) !in queue) queue.add(p.getString(i))
+                var line = "$name: ${ids.size}" + (if (total > 0) "/$total" else "") + " mili"
+                if (locked > 0) line += "\n  • $locked: aapke desh me available nahi (locked)"
+                if (bad.isNotEmpty()) line += "\n  • page ${bad.joinToString()} load nahi hua (net / site)"
+                val rest = total - ids.size - locked
+                if (total > 0 && rest > 0) line += "\n  • $rest: page par nahi dikhi (hati hui / private ho sakti hai, pakka pata nahi)"
+                lines.add(line)
             }
         } finally {
             main.post { web?.destroy() }
         }
-        if (found.isEmpty()) throw Exception("koi video nahi mili (page ka design alag ho sakta hai)")
-        return found
+        if (found.isEmpty()) throw Exception("koi video nahi mili\n" + lines.joinToString("\n"))
+        return Scan(found, lines)
+    }
+
+    /** Lamba report Telegram par tukdon me (ek alert 1000 akshar tak). */
+    private fun report(c: Context, text: String) {
+        var part = ""
+        for (l in text.split("\n")) {
+            if (part.length + l.length > 900) { alertPlain(c, part); part = "" }
+            part += l.take(800) + "\n"
+        }
+        if (part.isNotBlank()) alertPlain(c, part)
+    }
+
+    private fun alertPlain(c: Context, text: String) {
+        try { OfflineAlert.add(c, "⭐ Favourites report\n$text") } catch (_: Throwable) { }
     }
 
     /** Blocking. Notification ke liye ek line lautata hai. */
     fun run(c: Context, preview: Boolean): String {
-        if (DlSettings.getStr(c, ServerSync.K_USER, "").isEmpty()) return "Server settings me login daalo"
-        val found = scan(c)
+        if (DlSettings.getStr(c, ServerSync.K_USER, "").isEmpty()) return "Server settings me login daalo".also { alert(c, it) }
+        val scan = scan(c)
+        val found = scan.videos
         val dir = folder(c)
         if (!preview) ServerSync.mkdir(c, "hf", dir)
-        val have = ServerSync.fileNames(c, "hf", dir).map { key(it) }.toHashSet()
-        val busy = ServerSync.history(c).filter { it.state in listOf("queued", "running", "paused") }
-            .map { it.name }.map { key(it) }.toHashSet()
+        val files = ServerSync.fileNames(c, "hf", dir)
+        val have = files.map { key(it) }.toHashSet()
+        val refreshed = CountDownLatch(1)
+        ServerSync.refreshServer(c) { refreshed.countDown() }
+        refreshed.await(20, TimeUnit.SECONDS)
+        val hist = ServerSync.history(c)
+        val busy = hist.filter { it.state in listOf("queued", "running", "paused") }.map { it.url }.toHashSet()
+        // Ek jaise title wali videos ko ID se pehchano
+        val same = found.values.groupingBy { key(it.second) }.eachCount()
+        fun nameOf(id: String, title: String) = when {
+            title.isEmpty() -> "video $id"
+            (same[key(title)] ?: 0) > 1 -> "[$id] $title"
+            else -> title
+        }
         val fresh = found.entries.filter {
-            val k = key(it.value.second.ifEmpty { "video " + it.key })
-            k !in have && k !in busy
+            key(nameOf(it.key, it.value.second)) !in have && it.value.first !in busy
         }
-        if (preview) return "Favourites: ${found.size}, HF par nahi: ${fresh.size}"
-        var sent = 0
-        var failed = 0
-        for (e in fresh.take(PER_RUN)) {
-            val (link, title) = e.value
-            val cookie = CookieManager.getInstance().getCookie(link) ?: ""
-            val spec = DlSpec(link, cookie, PopupLogin.cleanUa(c), link, title.ifEmpty { "video " + e.key }, "")
-            if (ServerSync.sendToHf2(c, dir, spec)) sent++ else failed++
+        val out = ArrayList(scan.lines)
+        out.add("Kul alag videos: ${found.size}, HF par nahi: ${fresh.size}")
+        val why = ArrayList<String>()
+        for (e in fresh) {
+            val last = hist.firstOrNull { it.url == e.value.first } ?: continue
+            if (last.state in listOf("error", "lost", "cancelled"))
+                why.add("• ${nameOf(e.key, e.value.second).take(50)}: ${last.err.ifEmpty { last.state }.take(150)}")
         }
-        if (failed > 0) alert(c, "$failed video server ko nahi bhej paye (agli baar dobara koshish)")
-        return "$sent server ko bheji, $failed nahi gayi, ${(fresh.size - sent - failed).coerceAtLeast(0)} agli baar"
+        var result = "Favourites: ${found.size}, HF par nahi: ${fresh.size}"
+        if (!preview) {
+            var sent = 0
+            for (e in fresh.take(PER_RUN)) {
+                val (link, title) = e.value
+                val name = nameOf(e.key, title)
+                val cookie = CookieManager.getInstance().getCookie(link) ?: ""
+                val err = ServerSync.sendToHf2(c, dir, DlSpec(link, cookie, PopupLogin.cleanUa(c), link, name, ""))
+                if (err == null) sent++ else why.add("• ${name.take(50)}: server ko nahi gayi, $err")
+            }
+            result = "$sent server ko bheji, ${(fresh.size - sent).coerceAtLeast(0)} baaki"
+            out.add(result + " (ek baar me $PER_RUN)")
+        }
+        if (why.isNotEmpty()) {
+            out.add("Download na hone ki wajah:")
+            out.addAll(why.take(40))
+            if (why.size > 40) out.add("…aur ${why.size - 40}")
+        }
+        report(c, out.joinToString("\n"))
+        return result
     }
 }
 
