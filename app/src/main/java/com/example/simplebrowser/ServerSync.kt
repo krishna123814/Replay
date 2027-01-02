@@ -942,6 +942,50 @@ object ServerSync {
         return files
     }
 
+    fun filePaths(ctx: Context, store: String, path: String, depth: Int = 0): List<String> {
+        val req = Request.Builder().url(urlOf(ctx, store, path))
+            .method("PROPFIND", PROPFIND.toRequestBody("application/xml; charset=utf-8".toMediaType()))
+            .header("Depth", "1").build()
+        val files = ArrayList<String>()
+        val dirs = ArrayList<String>()
+        client(ctx).newCall(req).execute().use { r ->
+            if (r.code == 404) return files
+            if (!r.isSuccessful) throw IOException("HF folder nahi padha: HTTP ${r.code}")
+            val p = Xml.newPullParser()
+            p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+            p.setInput(r.body!!.byteStream(), null)
+            var href = ""; var isDir = false; var idx = -1
+            var ev = p.eventType
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG) {
+                    when (p.name) {
+                        "response" -> { href = ""; isDir = false; idx++ }
+                        "href" -> href = p.nextText().trim()
+                        "collection" -> isDir = true
+                    }
+                } else if (ev == XmlPullParser.END_TAG && p.name == "response" && idx > 0) {
+                    val n = Uri.decode(href.trimEnd('/').substringAfterLast('/'))
+                    if (isDir) dirs.add(n) else files.add(path.trimEnd('/') + "/" + n)
+                }
+                ev = p.next()
+            }
+        }
+        if (depth < 3) for (d in dirs) files.addAll(filePaths(ctx, store, path.trimEnd('/') + "/" + d, depth + 1))
+        return files
+    }
+
+    /** File ka ek tukda (HTTP Range). */
+    fun readRange(ctx: Context, store: String, path: String, from: Long, len: Int): ByteArray? {
+        val req = Request.Builder().url(urlOf(ctx, store, path))
+            .header("Range", "bytes=$from-${from + len - 1}").build()
+        client(ctx).newCall(req).execute().use { r ->
+            if (r.code != 206 && !(r.code == 200 && from == 0L)) return null
+            val src = r.body?.source() ?: return null
+            src.request(len.toLong())
+            return src.buffer.readByteArray(minOf(len.toLong(), src.buffer.size))
+        }
+    }
+
     fun listFolders(ctx: Context, store: String, path: String): List<String> {
         val base = urlOf(ctx, store, path)
         val req = Request.Builder().url(base)

@@ -70,7 +70,48 @@ object FavSync {
     // title se quality / [id] / (2) hata ke milaan
     private fun key(n: String): String = n.replace(Regex("\\.(mp4|ts|mkv|webm)$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\s*\\(\\d+\\)$"), "").replace(Regex("_\\d{3,4}p$"), "")
-        .lowercase().filter { it.isLetterOrDigit() }.take(45)
+        .lowercase().filter { it.isLetterOrDigit() }
+
+    /** Poora naam same, ya lamba naam beech se kata hua (kam se kam 40 akshar same). */
+    private fun same(a: String, b: String) =
+        a == b || (minOf(a.length, b.length) >= 40 && (a.startsWith(b) || b.startsWith(a)))
+
+    private val durs = HashMap<String, Int>()          // video id -> second
+
+    /** MP4 ke header (moov/mvhd) se lambai, second me. Pata na chale to 0. Ek baar padh ke yaad rakhta hai. */
+    private fun mp4Seconds(c: Context, path: String): Int {
+        val cache = c.getSharedPreferences("favdur", Context.MODE_PRIVATE)
+        val old = cache.getInt(path, 0)
+        if (old > 0) return old
+        fun num(b: ByteArray, at: Int, n: Int): Long {
+            var v = 0L
+            for (i in at until at + n) v = (v shl 8) or (b[i].toLong() and 255)
+            return v
+        }
+        try {
+            var off = 0L
+            for (step in 0 until 12) {
+                val h = ServerSync.readRange(c, "hf", path, off, 16) ?: return 0
+                if (h.size < 16) return 0
+                var size = num(h, 0, 4)
+                if (size == 1L) size = num(h, 8, 8)
+                if (String(h, 4, 4, Charsets.ISO_8859_1) == "moov") {
+                    val b = ServerSync.readRange(c, "hf", path, off, 256) ?: return 0
+                    val i = String(b, Charsets.ISO_8859_1).indexOf("mvhd")
+                    if (i < 0) return 0
+                    val v1 = b[i + 4].toInt() == 1
+                    val scale = num(b, i + if (v1) 24 else 16, 4)
+                    val dur = num(b, i + if (v1) 28 else 20, if (v1) 8 else 4)
+                    val sec = if (scale > 0) (dur / scale).toInt() else 0
+                    if (sec > 0) cache.edit().putInt(path, sec).apply()
+                    return sec
+                }
+                if (size < 8) return 0
+                off += size
+            }
+        } catch (_: Throwable) { }
+        return 0
+    }
 
     private const val JS = """(function(){
       var pl=[], max=1, locked=0, v=[];
@@ -86,10 +127,11 @@ object FavSync {
       var seen=window.__fav||(window.__fav={});
       document.querySelectorAll('div.video_block[data-ecommerce-list-name="default"] [data-video-id]').forEach(function(c){
         var id=c.getAttribute('data-video-id'), a=c.querySelector('a[href*="/videos/"]');
-        if(!a){ if(/not available in your country/i.test(c.textContent)) seen[id]={x:1}; return }
+        if(!a){ if(!seen[id]) seen[id]={x:1}; return }
         var i=c.querySelector('img[alt]'), t=i?i.alt.trim():'';
         c.querySelectorAll('a[href*="/videos/"]').forEach(function(l){var s=l.textContent.trim(); if(!t&&!/^Watched/.test(s))t=s});
-        var u=new URL(a.href); seen[id]={u:u.origin+u.pathname,t:t}
+        var d=0; c.querySelectorAll('a[href*=\"/videos/\"]').forEach(function(l){var x=l.querySelector('img')&&l.textContent.match(/(?:(\d+):)?(\d{1,2}):(\d{2})\s*$/); if(x)d=(+(x[1]||0))*3600+(+x[2])*60+(+x[3])});
+        var u=new URL(a.href); seen[id]={u:u.origin+u.pathname,t:t,d:d}
       });
       Object.keys(seen).forEach(function(k){ if(seen[k].x) locked++; else v.push(seen[k]) });
       var h=document.querySelector('h3[class*="title-"]');
@@ -205,6 +247,8 @@ object FavSync {
                         val link = v.getJSONObject(i).getString("u")
                         val id = link.substringAfterLast('-')
                         ids.add(id)
+                        val d = v.getJSONObject(i).optInt("d")
+                        if (d > 0) durs[id] = d
                         val title = v.getJSONObject(i).optString("t").replace(Regex("[\\\\/:*?\"<>|\\s]+"), " ").trim().take(80)
                         if (title.length >= (found[id]?.second?.length ?: 0)) found[id] = link to title
                     }
@@ -214,7 +258,7 @@ object FavSync {
                 }
                 var line = "$name: ${ids.size}" + (if (total > 0) "/$total" else "") + " mili"
                 line += "\n  • ${counts.size} page padhe, har page par: ${counts.joinToString()}"
-                if (locked > 0) line += "\n  • $locked: aapke desh me available nahi (locked)"
+                if (locked > 0) line += "\n  • $locked: locked / link nahi (aapke desh me band ya hati hui)"
                 if (bad.isNotEmpty()) line += "\n  • page ${bad.joinToString()} load nahi hua (net / site)"
                 val rest = total - ids.size - locked
                 if (total > 0 && rest > 0) line += "\n  • $rest: page par nahi dikhi (hati hui / private ho sakti hai, pakka pata nahi)"
@@ -246,30 +290,73 @@ object FavSync {
         log(c, "Server history: " + hist.groupingBy { it.state }.eachCount().entries.joinToString { "${it.key}=${it.value}" }.ifEmpty { "khali" })
         val busy = hist.filter { it.state in listOf("queued", "running", "paused") }.map { it.url }.toHashSet()
         // Ek jaise title wali videos ko ID se pehchano
-        val same = found.values.groupingBy { key(it.second) }.eachCount()
+        val dup = found.values.groupingBy { key(it.second) }.eachCount()
         fun nameOf(id: String, title: String) = when {
             title.isEmpty() -> "video $id"
-            (same[key(title)] ?: 0) > 1 -> "[$id] $title"
+            (dup[key(title)] ?: 0) > 1 -> "[$id] $title"
             else -> title
         }
         fun vid(u: String) = u.trimEnd('/').substringAfterLast('-')
         val saved = hist.filter { it.state == "done" }.map { vid(it.url) }.toHashSet()
         var byName = 0
         var byHist = 0
-        val fresh = found.entries.filter {
-            if (key(nameOf(it.key, it.value.second)) in have) byName++
+        var fresh = found.entries.filter {
+            val k = key(nameOf(it.key, it.value.second))
+            val hit = have.any { h -> same(h, k) }
+            if (hit) byName++
             else if (vid(it.value.first) in saved) byHist++
-            key(nameOf(it.key, it.value.second)) !in have && vid(it.value.first) !in saved && it.value.first !in busy
+            !hit && vid(it.value.first) !in saved && it.value.first !in busy
         }
         val out = ArrayList(scan.lines)
         out.add("Pehle se saved: naam se $byName, server history se $byHist")
-        out.add("Kul alag videos: ${found.size}, HF par nahi: ${fresh.size}")
+        out.add("Kul alag videos: ${found.size}")
+        // Lambai se milaan: sirf wahi HF files jo naam se kisi se nahi mili
+        val favKeys = found.entries.map { key(nameOf(it.key, it.value.second)) }
+        val loose = ServerSync.filePaths(c, "hf", dir)
+            .filter { p -> val h = key(p.substringAfterLast('/')); favKeys.none { same(h, it) } }
+        log(c, "${loose.size} na-mili HF files ki lambai padh raha")
+        val len = loose.associateWith { mp4Seconds(c, it) }.filterValues { it > 0 }
+        val used = HashSet<String>()
+        val sure = HashSet<String>()
+        val maybe = ArrayList<String>()
+        val maybeIds = HashSet<String>()
+        fun near(id: String, sec: Int, tol: Int) = durs[id]?.let { kotlin.math.abs(it - sec) <= tol } == true
+        // 1) lambai + naam ki shuruaat same = pakka
+        for (e in fresh) {
+            val k = key(e.value.second)
+            val f = len.keys.firstOrNull { p ->
+                p !in used && near(e.key, len.getValue(p), 2) && key(p.substringAfterLast('/')).commonPrefixWith(k).length >= 12
+            } ?: continue
+            used.add(f); sure.add(e.key)
+        }
+        // 2) sirf lambai, aur dono taraf ek hi jodidaar = shayad
+        for (e in fresh.filter { it.key !in sure }) {
+            val f = len.keys.filter { it !in used && near(e.key, len.getValue(it), 1) }.singleOrNull() ?: continue
+            if (fresh.count { it.key !in sure && near(it.key, len.getValue(f), 1) } != 1) continue
+            used.add(f); maybeIds.add(e.key)
+            maybe.add("${e.value.second}  <=>  ${f.substringAfterLast('/')}")
+        }
+        fresh = fresh.filter { it.key !in sure && it.key !in maybeIds }
+        out.add("Lambai se: pakka ${sure.size}, shayad ${maybe.size} (dono download nahi honge). Lambai padhi: ${len.size}/${loose.size}")
+        // Saboot ke liye poori list phone ke Download folder me
+        try {
+            val keys = found.entries.map { key(nameOf(it.key, it.value.second)) }
+            val unused = files.filter { f -> val h = key(f); keys.none { same(h, it) } }
+            java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "favourites_milaan.txt")
+                .writeText("== HF par NAHI maani gayi favourites (${fresh.size}) ==\n" +
+                    fresh.joinToString("\n") { "${it.value.second}  |  ${it.value.first}" } +
+                    "\n\n== HF ki files jo kisi favourite se nahi mili (${unused.size}) ==\n" +
+                    unused.joinToString("\n") +
+                    "\n\n== SHAYAD wahi video (sirf lambai same), jaanch lein (${maybe.size}) ==\n" + maybe.joinToString("\n"))
+            out.add("Poori list: Download/favourites_milaan.txt (HF ki ${unused.size} file kisi se nahi mili)")
+        } catch (e: Throwable) { out.add("List file nahi bani: ${e.message}") }
         val why = ArrayList<String>()
         for (e in fresh) {
             val last = hist.firstOrNull { it.url == e.value.first } ?: continue
             if (last.state in listOf("error", "lost", "cancelled"))
                 why.add("• ${nameOf(e.key, e.value.second).take(50)}: ${last.error.ifEmpty { last.state }.take(150)}")
         }
+        out.add("HF par nahi: ${fresh.size}")
         var result = "Favourites: ${found.size}, HF par nahi: ${fresh.size}"
         if (!preview) {
             var sent = 0
