@@ -42,9 +42,9 @@ object FavSync {
             AlarmManager.INTERVAL_HALF_DAY, pending(c))
     }
 
-    fun start(c: Context, preview: Boolean) {
+    fun start(c: Context, preview: Boolean, full: Boolean = false) {
         try {
-            val i = Intent(c, FavSyncService::class.java).putExtra("preview", preview)
+            val i = Intent(c, FavSyncService::class.java).putExtra("preview", preview).putExtra("full", full)
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
         } catch (e: Throwable) {
             alert(c, "Background me shuru nahi hua, app ki battery restriction hatao")
@@ -55,13 +55,14 @@ object FavSync {
     fun dialog(t: Context, overlay: Boolean) {
         val c = t.applicationContext
         val items = arrayOf(if (on(c)) "Auto save: ON (band karo)" else "Auto save: OFF (chalu karo)",
-            "Sirf jaanch (kuch download nahi)", "Abhi save karo")
+            "Sirf jaanch (kuch download nahi)", "Abhi save karo",
+            "Poora scan (sab page dobara, sirf jaanch)")
         val d = AlertDialog.Builder(t).setTitle("⭐ Favourites → HF " + folder(c))
             .setItems(items) { _, i ->
                 if (i == 0) {
                     DlSettings.setBool(c, K_ON, !on(c)); arm(c)
                     Toast.makeText(c, if (on(c)) "Har 12 ghante me check hoga" else "Band", Toast.LENGTH_SHORT).show()
-                } else start(c, i == 1)
+                } else start(c, i != 2, i == 3)
             }.create()
         if (overlay && Build.VERSION.SDK_INT >= 26) d.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         d.show()
@@ -76,13 +77,16 @@ object FavSync {
     private fun same(a: String, b: String) =
         a == b || (minOf(a.length, b.length) >= 40 && (a.startsWith(b) || b.startsWith(a)))
 
+    @Volatile var progress: (String) -> Unit = {}
+
     private val durs = HashMap<String, Int>()          // video id -> second
 
     /** MP4 ke header (moov/mvhd) se lambai, second me. Pata na chale to 0. Ek baar padh ke yaad rakhta hai. */
-    private fun mp4Seconds(c: Context, path: String): Int {
+    private fun mp4Seconds(c: Context, path: String, deadline: Long): Int {
         val cache = c.getSharedPreferences("favdur", Context.MODE_PRIVATE)
         val old = cache.getInt(path, 0)
         if (old > 0) return old
+        if (System.currentTimeMillis() > deadline) return 0      // time khatam: agli baar
         fun num(b: ByteArray, at: Int, n: Int): Long {
             var v = 0L
             for (i in at until at + n) v = (v shl 8) or (b[i].toLong() and 255)
@@ -91,6 +95,7 @@ object FavSync {
         try {
             var off = 0L
             for (step in 0 until 12) {
+                if (System.currentTimeMillis() > deadline) return 0
                 val h = ServerSync.readRange(c, "hf", path, off, 16) ?: return 0
                 if (h.size < 16) return 0
                 var size = num(h, 0, 4)
@@ -202,7 +207,7 @@ object FavSync {
 
     /** Har playlist ke saare page (/2, /3 ...) padho. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun scan(c: Context): Scan {
+    private fun scan(c: Context, full: Boolean): Scan {
         val main = Handler(Looper.getMainLooper())
         var web: WebView? = null
         val ready = CountDownLatch(1)
@@ -228,40 +233,49 @@ object FavSync {
             val lists = (0 until pl.length()).map { pl.getString(it) }.distinct()
             if (lists.isEmpty()) throw Exception("koi playlist nahi mili (page ka design alag ho sakta hai)")
             log(c, "${lists.size} playlist mili")
+            val store = c.getSharedPreferences("favlist", Context.MODE_PRIVATE)
             for ((li, base) in lists.withIndex()) {
-                log(c, "▶ Playlist ${li + 1}/${lists.size}: ${base.substringAfterLast('/').substringAfter('-')}")
-                var page = 1; var max = 1; var total = 0; var locked = 0
                 var name = base.substringAfterLast('/').substringAfter('-')
-                val ids = HashSet<String>()
+                val saved = if (full) null else store.getString(base, null)?.let { JSONObject(it) }
+                val items = saved?.getJSONObject("items") ?: JSONObject()
+                val oldTotal = saved?.optInt("total") ?: 0
+                var page = 1; var max = 1; var total = 0; var locked = 0; var fresh = 0; var read = 0
                 val bad = ArrayList<Int>()
-                val counts = ArrayList<Int>()
                 while (page <= max && page <= 100) {
+                    progress("Playlist ${li + 1}/${lists.size}, page $page" + if (page > 1) "/$max" else "")
                     val o = load(c, main, w, if (page == 1) base else "$base/$page")
                     if (o == null) { bad.add(page); page++; continue }
+                    read++
                     max = maxOf(max, o.getInt("max"))
                     locked += o.getInt("locked")
                     if (page == 1) { total = o.getInt("total"); if (o.getString("name").isNotEmpty()) name = o.getString("name") }
                     val v = o.getJSONArray("v")
-                    val before = ids.size
+                    var added = 0
                     for (i in 0 until v.length()) {
-                        val link = v.getJSONObject(i).getString("u")
+                        val x = v.getJSONObject(i)
+                        val link = x.getString("u")
                         val id = link.substringAfterLast('-')
-                        ids.add(id)
-                        val d = v.getJSONObject(i).optInt("d")
-                        if (d > 0) durs[id] = d
-                        val title = v.getJSONObject(i).optString("t").replace(Regex("[\\\\/:*?\"<>|\\s]+"), " ").trim().take(80)
-                        if (title.length >= (found[id]?.second?.length ?: 0)) found[id] = link to title
+                        if (!items.has(id)) added++
+                        val title = x.optString("t").replace(Regex("[\\\\/:*?\"<>|\\s]+"), " ").trim().take(80)
+                        items.put(id, JSONObject().put("u", link).put("t", title).put("d", x.optInt("d")))
                     }
-                    counts.add(ids.size - before)
-                    log(c, "Page $page: ${ids.size - before} nayi, playlist me ab tak ${ids.size}" + if (total > 0) "/$total" else "")
+                    fresh += added
+                    log(c, "$name page $page: $added nayi")
+                    // saved list hai aur is page par kuch naya nahi (total ka badhav bhi mil chuka) to ruko
+                    if (saved != null && added == 0 && fresh >= total - oldTotal) break
                     page++
                 }
-                var line = "$name: ${ids.size}" + (if (total > 0) "/$total" else "") + " mili"
-                line += "\n  • ${counts.size} page padhe, har page par: ${counts.joinToString()}"
-                if (locked > 0) line += "\n  • $locked: locked / link nahi (aapke desh me band ya hati hui)"
-                if (bad.isNotEmpty()) line += "\n  • page ${bad.joinToString()} load nahi hua (net / site)"
-                val rest = total - ids.size - locked
-                if (total > 0 && rest > 0) line += "\n  • $rest: page par nahi dikhi (hati hui / private ho sakti hai, pakka pata nahi)"
+                for (id in items.keys()) {
+                    val x = items.getJSONObject(id)
+                    found[id] = x.getString("u") to x.getString("t")
+                    if (x.optInt("d") > 0) durs[id] = x.getInt("d")
+                }
+                // adhoora scan "saved" nahi mana jata, agli baar poora hoga
+                if (bad.isEmpty()) store.edit().putString(base, JSONObject().put("total", total).put("items", items).toString()).apply()
+                var line = "$name: ${items.length()}" + (if (total > 0) "/$total" else "") +
+                    " (nayi $fresh, $read page padhe)"
+                if (saved == null && locked > 0) line += "\n  • $locked: locked / link nahi"
+                if (bad.isNotEmpty()) line += "\n  • page ${bad.joinToString()} load nahi hua"
                 lines.add(line)
             }
         } finally {
@@ -272,10 +286,10 @@ object FavSync {
     }
 
     /** Blocking. Notification ke liye ek line lautata hai. */
-    fun run(c: Context, preview: Boolean): String {
+    fun run(c: Context, preview: Boolean, full: Boolean = false): String {
         if (DlSettings.getStr(c, ServerSync.K_USER, "").isEmpty()) return "Server settings me login daalo".also { alert(c, it) }
         log(c, "=== Shuru: " + (if (preview) "sirf jaanch" else "save") + " ===")
-        val scan = scan(c)
+        val scan = scan(c, full)
         val found = scan.videos
         val dir = folder(c)
         if (!preview) ServerSync.mkdir(c, "hf", dir)
@@ -315,7 +329,20 @@ object FavSync {
         val loose = ServerSync.filePaths(c, "hf", dir)
             .filter { p -> val h = key(p.substringAfterLast('/')); favKeys.none { same(h, it) } }
         log(c, "${loose.size} na-mili HF files ki lambai padh raha")
-        val len = loose.associateWith { mp4Seconds(c, it) }.filterValues { it > 0 }
+        val deadline = System.currentTimeMillis() + 5 * 60 * 1000L
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        val secs = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        pool.invokeAll(loose.map { path ->
+            java.util.concurrent.Callable {
+                secs[path] = mp4Seconds(c, path, deadline)
+                progress("Lambai ${count.incrementAndGet()}/${loose.size}")
+            }
+        })
+        pool.shutdown()
+        val len = loose.associateWith { secs[it] ?: 0 }.filterValues { it > 0 }
+        if (System.currentTimeMillis() > deadline)
+            out.add("Lambai milaan 5 minute par roka: ${len.size}/${loose.size} files padhi, baaki agli jaanch me")
         val used = HashSet<String>()
         val sure = HashSet<String>()
         val maybe = ArrayList<String>()
@@ -409,8 +436,12 @@ class FavSyncService : Service() {
         val wake = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lion:favsync")
         wake.acquire(60 * 60 * 1000L)
+        val full = intent?.getBooleanExtra("full", false) ?: false
+        FavSync.progress = { text ->
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(7302, note(text, true))
+        }
         Thread {
-            val msg = try { FavSync.run(applicationContext, preview) }
+            val msg = try { FavSync.run(applicationContext, preview, full) }
                 catch (e: Throwable) {
                     val why = "Nahi ho paya: " + (e.message ?: e.javaClass.simpleName)
                     FavSync.log(applicationContext, "❌ Yahan ruka: $why")

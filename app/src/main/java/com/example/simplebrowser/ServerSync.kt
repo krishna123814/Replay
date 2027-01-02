@@ -978,7 +978,9 @@ object ServerSync {
     fun readRange(ctx: Context, store: String, path: String, from: Long, len: Int): ByteArray? {
         val req = Request.Builder().url(urlOf(ctx, store, path))
             .header("Range", "bytes=$from-${from + len - 1}").build()
-        client(ctx).newCall(req).execute().use { r ->
+        val call = client(ctx).newCall(req)
+        call.timeout().timeout(20, java.util.concurrent.TimeUnit.SECONDS)     // atki request 20 sec me chhodo
+        call.execute().use { r ->
             if (r.code != 206 && !(r.code == 200 && from == 0L)) return null
             val src = r.body?.source() ?: return null
             src.request(len.toLong())
