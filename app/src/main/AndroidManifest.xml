@@ -322,6 +322,10 @@
         <receiver
             android:name=".DownloadAlarmReceiver"
             android:exported="false" />
+        <service android:name=".favsync.FavSyncService" android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <receiver android:name=".favsync.FavSyncReceiver" android:exported="false" />
+
         <receiver
             android:name=".DownloadBootReceiver"
             android:exported="true">
@@ -345,6 +349,9 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <activity android:name=".phonelink.LinkHistoryActivity" android:exported="false"
+            android:theme="@style/DarkTheme"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" />
         <service android:name=".phonelink.ScreenService" android:exported="false"
             android:foregroundServiceType="mediaProjection" />
         <activity android:name=".phonelink.PcScreenActivity" android:exported="false"

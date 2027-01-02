@@ -893,6 +893,55 @@ object ServerSync {
         "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
 
     /** Sirf subfolders ke naam. Error par IOException. */
+    /** Auto save: ek video HF2 par. Queue bhari ho (429) to ruk ke dobara. */
+    fun sendToHf2(ctx: Context, path: String, spec: DlSpec): Boolean {
+        val app = ctx.applicationContext
+        var tries = 0
+        while (true) {
+            try {
+                val id = postOne(app, "hf2", path, spec, 0, "skip")
+                histAdd(app, id, spec.name, spec.url, "hf2", path, 0)
+                return true
+            } catch (e: HttpErr) {
+                if (e.code != 429 || ++tries > 60) return false
+                Thread.sleep(10_000)
+            } catch (e: Throwable) { return false }
+        }
+    }
+
+    /** Folder (aur andar ke folders) ki saari file ke naam. */
+    fun fileNames(ctx: Context, store: String, path: String, depth: Int = 0): List<String> {
+        val req = Request.Builder().url(urlOf(ctx, store, path))
+            .method("PROPFIND", PROPFIND.toRequestBody("application/xml; charset=utf-8".toMediaType()))
+            .header("Depth", "1").build()
+        val files = ArrayList<String>()
+        val dirs = ArrayList<String>()
+        client(ctx).newCall(req).execute().use { r ->
+            if (r.code == 404) return files
+            if (!r.isSuccessful) throw IOException("HF2 folder nahi padha: HTTP ${r.code}")
+            val p = Xml.newPullParser()
+            p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+            p.setInput(r.body!!.byteStream(), null)
+            var href = ""; var isDir = false; var idx = -1
+            var ev = p.eventType
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG) {
+                    when (p.name) {
+                        "response" -> { href = ""; isDir = false; idx++ }
+                        "href" -> href = p.nextText().trim()
+                        "collection" -> isDir = true
+                    }
+                } else if (ev == XmlPullParser.END_TAG && p.name == "response" && idx > 0) {
+                    val n = Uri.decode(href.trimEnd('/').substringAfterLast('/'))
+                    if (isDir) dirs.add(n) else files.add(n)
+                }
+                ev = p.next()
+            }
+        }
+        if (depth < 3) for (d in dirs) files.addAll(fileNames(ctx, store, path.trimEnd('/') + "/" + d, depth + 1))
+        return files
+    }
+
     fun listFolders(ctx: Context, store: String, path: String): List<String> {
         val base = urlOf(ctx, store, path)
         val req = Request.Builder().url(base)

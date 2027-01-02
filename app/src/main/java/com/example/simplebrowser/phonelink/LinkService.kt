@@ -48,6 +48,7 @@ class LinkService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        LinkHist.init(this)
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
@@ -186,9 +187,10 @@ class LinkService : Service() {
             when (q.getString("op")) {
                 "poll" -> poll(q, res)
                 "text" -> text(q)
-                "put" -> put(q)
+                "put" -> put(q, res)
                 "get" -> get(q, res)
-                "done" -> PhoneLink.removeOffer(q.getString("id"))
+                "done" -> LinkHist.get(q.getString("id"))?.let { LinkHist.set(it, "done") }
+                "ctl" -> LinkHist.act(q.getString("id"), q.getString("act"))
                 "ls", "read" -> browse(q, res)
                 "screen" -> {
                     res.put("share", Screen.shareId)
@@ -237,7 +239,8 @@ class LinkService : Service() {
                 if (Screen.wantPc && !q.optBoolean("pcbusy")) break
                 if (Screen.shareId != 0L && q.optLong("shown") != Screen.shareId) break
                 if (notif && PhoneLink.notesAfter(after).isNotEmpty()) break
-                if (files && PhoneLink.offers().isNotEmpty()) break
+                if (files && LinkHist.offers().isNotEmpty()) break
+                if (q.has("xrev") && q.optLong("xrev") != LinkHist.rev) break
                 if (wantText && PhoneLink.texts().isNotEmpty()) break
                 val left = end - System.currentTimeMillis()
                 if (left > 0) PhoneLink.lock.wait(left)
@@ -254,8 +257,9 @@ class LinkService : Service() {
         }
         val list = JSONArray()
         if (files) {
-            for (o in PhoneLink.offers()) list.put(JSONObject().put("id", o.id).put("name", o.name))
+            for (o in LinkHist.offers()) list.put(JSONObject().put("id", o.id).put("name", o.name))
         }
+        res.put("xrev", LinkHist.rev).put("xfers", LinkHist.forPc())
         res.put("sess", PhoneLink.session).put("events", events).put("files", list)
         val texts = JSONArray()
         if (wantText) {
@@ -314,29 +318,51 @@ class LinkService : Service() {
         }
     }
 
-    private fun put(q: JSONObject) {
+    private fun put(q: JSONObject, res: JSONObject) {
         if (!PhoneLink.flag(this, PhoneLink.KEY_FILES)) throw IllegalStateException("Phone par file transfer OFF hai")
         val id = q.getString("id").filter { it.isLetterOrDigit() }
         val name = q.getString("name").substringAfterLast('/').substringAfterLast('\\')
             .replace(Regex("[:*?\"<>|]"), "_").ifBlank { "file" }
-        val tmp = File(cacheDir, "pl_in_$id")
+        val r = synchronized(LinkHist) { LinkHist.get(id) }
+            ?: LinkHist.Rec(id, name, q.optLong("size"), false).also { LinkHist.add(it) }
         val data = Base64.decode(q.getString("data"), Base64.DEFAULT)
         val offset = q.getLong("offset")
-        RandomAccessFile(tmp, "rw").use {
-            it.setLength(offset)
-            it.seek(offset)
-            it.write(data)
+        var finish = false
+        synchronized(LinkHist) {
+            if (r.state == "run") {
+                val tmp = LinkHist.temp(r)
+                if (tmp.length() < offset) {
+                    res.put("have", tmp.length())   // PC yahin se dobara bheje
+                } else {
+                    RandomAccessFile(tmp, "rw").use {
+                        it.setLength(offset)
+                        it.seek(offset)
+                        it.write(data)
+                    }
+                    LinkHist.progress(r, offset + data.size)
+                    finish = q.optBoolean("last")
+                    if (finish) r.state = "save"
+                }
+            }
         }
-        if (!q.optBoolean("last")) return
-        try {
-            save(tmp, name)
-        } finally {
-            tmp.delete()
+        if (finish) {
+            LinkHist.set(r, "save")
+            // badi file save hone me der lagti hai, isliye PC ko intezaar nahi karwate
+            Thread {
+                val tmp = LinkHist.temp(r)
+                try {
+                    r.uri = save(tmp, r.name)
+                    LinkHist.set(r, "done")
+                    alert("PC se file aayi", "Download/Lion/FromPC/${r.name}", null)
+                } catch (e: Exception) {
+                    LinkHist.set(r, "fail")
+                }
+            }.start()
         }
-        alert("PC se file aayi", "Download/Lion/FromPC/$name", null)
+        res.put("state", r.state)
     }
 
-    private fun save(tmp: File, name: String) {
+    private fun save(tmp: File, name: String): String {
         if (Build.VERSION.SDK_INT >= 29) {
             val v = ContentValues()
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -344,26 +370,41 @@ class LinkService : Service() {
             val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)
                 ?: throw IllegalStateException("file save nahi hui")
             val os = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("file save nahi hui")
-            os.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+            try {
+                os.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+            return uri.toString()
         } else {
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Lion/FromPC")
             dir.mkdirs()
             var f = File(dir, name)
             if (f.exists()) f = File(dir, "${System.currentTimeMillis()}_$name")
             tmp.copyTo(f)
+            return f.absolutePath
         }
     }
 
     private fun get(q: JSONObject, res: JSONObject) {
-        val o = PhoneLink.offers().firstOrNull { it.id == q.getString("id") }
-            ?: throw IllegalStateException("file ab nahi hai")
+        val r = LinkHist.get(q.getString("id")) ?: throw IllegalStateException("file ab nahi hai")
+        if (r.state != "run" || r.prep) {
+            if (q.optInt("v") < 2) throw IllegalStateException("file ab nahi hai")
+            res.put("state", r.state).put("data", "").put("last", false)
+            return
+        }
+        val file = LinkHist.temp(r)
+        if (!file.isFile) throw IllegalStateException("file ab nahi hai")
         val offset = q.getLong("offset")
-        RandomAccessFile(o.file, "r").use {
+        RandomAccessFile(file, "r").use {
             it.seek(offset)
             val buf = ByteArray(512 * 1024)
             val n = it.read(buf).coerceAtLeast(0)
             res.put("data", Base64.encodeToString(buf, 0, n, Base64.NO_WRAP))
             res.put("last", offset + n >= it.length())
+            res.put("state", r.state)
+            LinkHist.progress(r, offset + n)
         }
     }
 

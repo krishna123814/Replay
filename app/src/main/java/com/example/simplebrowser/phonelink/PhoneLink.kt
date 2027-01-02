@@ -1,7 +1,6 @@
 package com.example.simplebrowser.phonelink
 
 import android.content.Context
-import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
@@ -20,14 +19,12 @@ object PhoneLink {
     const val KEY_BROWSE = "browse"
 
     class Note(val seq: Long, val app: String, val title: String, val text: String)
-    class Offer(val id: String, val name: String, val file: File)
 
     /** Nayi notification / file aane par long-poll ko jagane ke liye. */
     val lock = Object()
     val session: String = UUID.randomUUID().toString()
     private var seq = 0L
     private val notes = ArrayList<Note>()
-    private val offers = ArrayList<Offer>()
     private val texts = ArrayList<Note>()
 
     @Volatile
@@ -66,19 +63,6 @@ object PhoneLink {
     fun notesAfter(after: Long): List<Note> = synchronized(lock) { notes.filter { it.seq > after } }
 
     fun clearNotes() = synchronized(lock) { notes.clear() }
-
-    fun addOffer(o: Offer) = synchronized(lock) {
-        offers.add(o)
-        lock.notifyAll()
-    }
-
-    fun offers(): List<Offer> = synchronized(lock) { ArrayList(offers) }
-
-    fun removeOffer(id: String) = synchronized(lock) {
-        offers.filter { it.id == id }.forEach { it.file.delete() }
-        offers.removeAll { it.id == id }
-        Unit
-    }
 
     /** Phone se PC ko bheja text / link; PC ke "textdone" tak rakha jata hai. */
     fun addText(value: String) = synchronized(lock) {

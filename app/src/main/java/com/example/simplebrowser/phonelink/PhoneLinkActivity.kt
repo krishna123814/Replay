@@ -22,7 +22,6 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import java.io.File
 import java.util.UUID
 
 /** "Mera Phone" screen: code, toggles, PC ko file bhejna. Share menu se bhi yahi khulta hai. */
@@ -30,6 +29,7 @@ class PhoneLinkActivity : AppCompatActivity() {
 
     private lateinit var status: TextView
     private lateinit var codeView: TextView
+    private lateinit var history: Button
     private val h = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -40,6 +40,7 @@ class PhoneLinkActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LinkHist.init(this)
         val pad = (16 * resources.displayMetrics.density).toInt()
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
@@ -99,6 +100,10 @@ class PhoneLinkActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             startActivityForResult(i, PICK)
         }
+        history = Button(this)
+        history.isAllCaps = false
+        history.setOnClickListener { startActivity(Intent(this, LinkHistoryActivity::class.java)) }
+        box.addView(history)
         button("📋 Phone ka clipboard PC ko bhejo") { sendClipboard() }
         button("▶ Copy kiya link PC par chalao (YouTube bhi)") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -191,6 +196,10 @@ class PhoneLinkActivity : AppCompatActivity() {
         }
         val access = if (hasNotifAccess()) "" else "\nNotification access abhi nahi diya"
         status.text = link + access
+        val list = LinkHist.visible()
+        val now = list.lastOrNull { !it.finished && it.state != "pause" && it.state != "fail" } ?: list.firstOrNull()
+        history.text = if (now == null) "📜 Transfer history"
+        else "📜 History: ${now.name}\n${LinkHist.percent(now)}% • ${LinkHist.status(now)}"
     }
 
     private fun handleShare(i: Intent?) {
@@ -256,27 +265,47 @@ class PhoneLinkActivity : AppCompatActivity() {
             Toast.makeText(app, "File transfer OFF hai", Toast.LENGTH_SHORT).show()
             return
         }
-        Toast.makeText(app, "PC ke liye taiyaar ho rahi hai...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(app, "PC ke liye taiyaar ho rahi hai (History me dekhein)", Toast.LENGTH_SHORT).show()
         Thread {
-            var ok = 0
-            val dir = File(app.cacheDir, "pl_out")
-            dir.mkdirs()
-            for (u in uris) {
+            // pehle sab history me dikhao, phir ek ek copy karo
+            val todo = uris.map { u ->
+                var name = u.lastPathSegment ?: "file"
+                var size = 0L
                 try {
-                    var name = u.lastPathSegment ?: "file"
-                    app.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) c.getString(0)?.let { name = it }
+                    app.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            c.getString(0)?.let { name = it }
+                            size = c.getLong(1)
+                        }
                     }
-                    val id = UUID.randomUUID().toString().replace("-", "")
-                    val f = File(dir, id)
-                    val input = app.contentResolver.openInputStream(u) ?: continue
-                    input.use { i -> f.outputStream().use { i.copyTo(it) } }
-                    PhoneLink.addOffer(PhoneLink.Offer(id, name, f))
-                    ok++
                 } catch (_: Exception) { }
+                val r = LinkHist.Rec(UUID.randomUUID().toString().replace("-", ""), name, size, true, prep = true)
+                LinkHist.add(r)
+                u to r
             }
-            h.post {
-                Toast.makeText(app, "$ok file PC ko jayegi (PC par Lion khula ho)", Toast.LENGTH_LONG).show()
+            for ((u, r) in todo) {
+                if (r.state == "cancel") continue
+                try {
+                    val f = LinkHist.temp(r)
+                    var copied = 0L
+                    app.contentResolver.openInputStream(u)!!.use { i ->
+                        f.outputStream().use { o ->
+                            val buf = ByteArray(1024 * 1024)
+                            while (r.state != "cancel") {
+                                val n = i.read(buf)
+                                if (n < 0) break
+                                o.write(buf, 0, n)
+                                copied += n
+                                LinkHist.progress(r, copied)
+                            }
+                        }
+                    }
+                    LinkHist.ready(r, copied)
+                } catch (_: Exception) {
+                    r.prep = false
+                    LinkHist.temp(r).delete()
+                    LinkHist.set(r, "fail")
+                }
             }
         }.start()
     }
