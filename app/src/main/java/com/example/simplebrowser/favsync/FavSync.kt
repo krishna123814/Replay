@@ -73,27 +73,31 @@ object FavSync {
         .lowercase().filter { it.isLetterOrDigit() }.take(45)
 
     private const val JS = """(function(){
-      var root='/my/favorites/videos', v=[], pl=[], max=1, locked=0;
-      var here=location.pathname.replace(/\/\d+\/?$/,'').replace(/\/$/,'');
+      var pl=[], max=1, locked=0, v=[];
       document.querySelectorAll('a[href]').forEach(function(a){
         var u; try{u=new URL(a.href)}catch(e){return}
-        if(u.host!==location.host)return;
         var path=u.pathname.replace(/\/$/,'');
-        if(/^\/my\/favorites\/videos\/[0-9a-f]{24}[^\/]*$/.test(path)) pl.push(u.origin+path);
-        if(here!==root && path.indexOf(here+'/')===0){var n=parseInt(path.slice(here.length+1),10); if(n>max)max=n}
-        if(path.indexOf('/videos/')===0){
-          var i=a.querySelector('img');
-          v.push({u:u.origin+path,t:(a.getAttribute('title')||(i&&i.alt)||a.textContent||'').trim()})
-        }
+        if(u.host===location.host && /^\/my\/favorites\/videos\/[0-9a-f]{24}[^\/]*$/.test(path)) pl.push(u.origin+path);
       });
-      document.querySelectorAll('body *').forEach(function(e){
-        if(e.children.length===0 && /not available in your country/i.test(e.textContent))locked++
+      document.querySelectorAll('nav[class*=pagination] *').forEach(function(e){
+        var t=e.textContent.trim(); if(e.children.length===0 && /^\d+$/.test(t)) max=Math.max(max,parseInt(t,10))
       });
-      var m=document.body.innerText.match(/My\s*\/\s*Favorites\s+(.{1,60}?)\s+(\d{1,5})\b/);
+      // sirf playlist ke apne card (recommended videos nahi)
+      var seen=window.__fav||(window.__fav={});
+      document.querySelectorAll('div.video_block[data-ecommerce-list-name="default"] [data-video-id]').forEach(function(c){
+        var id=c.getAttribute('data-video-id'), a=c.querySelector('a[href*="/videos/"]');
+        if(!a){ if(/not available in your country/i.test(c.textContent)) seen[id]={x:1}; return }
+        var i=c.querySelector('img[alt]'), t=i?i.alt.trim():'';
+        c.querySelectorAll('a[href*="/videos/"]').forEach(function(l){var s=l.textContent.trim(); if(!t&&!/^Watched/.test(s))t=s});
+        var u=new URL(a.href); seen[id]={u:u.origin+u.pathname,t:t}
+      });
+      Object.keys(seen).forEach(function(k){ if(seen[k].x) locked++; else v.push(seen[k]) });
+      var h=document.querySelector('h3[class*="title-"]');
+      var m=h?h.parentElement.textContent.trim().match(/^([\s\S]*?)\s*(\d+)$/):null;
       var bottom=window.innerHeight+window.pageYOffset>=document.documentElement.scrollHeight-200;
       window.scrollBy(0,1500); window.dispatchEvent(new Event('scroll'));
-      return JSON.stringify({at:location.pathname,v:v,pl:pl,max:max,locked:locked,
-        bottom:bottom,name:m?m[1].trim():'',total:m?parseInt(m[2],10):0})
+      return JSON.stringify({at:location.pathname,v:v,pl:pl,max:max,locked:locked,bottom:bottom,
+        name:m?m[1].trim():'',total:m?parseInt(m[2],10):0})
     })()"""
 
     private val buf = StringBuilder()
@@ -144,7 +148,10 @@ object FavSync {
                 same = if (n == last) same + 1 else 0
                 last = n
                 // neeche tak pahunch gaye aur ginti 3 baar se tiki hai
-                if (n > 0 && same >= 3 && (o.optBoolean("bottom") || t > 30)) { return o }
+                val pg = url.substringAfterLast('/').toIntOrNull() ?: 1
+                val expect = minOf(60, o.getInt("total") - (pg - 1) * 60)
+                val got = o.getJSONArray("v").length() + o.getInt("locked")
+                if (n > 0 && same >= 3 && ((expect > 0 && got >= expect) || t > 30)) return o
             }
             log(c, "Nahi khula: $short, aakhri haal: $seen")
         }
@@ -185,24 +192,14 @@ object FavSync {
                 var name = base.substringAfterLast('/').substringAfter('-')
                 val ids = HashSet<String>()
                 val bad = ArrayList<Int>()
-                var prev = ""
                 val counts = ArrayList<Int>()
-                while (page <= 100) {
+                while (page <= max && page <= 100) {
                     val o = load(c, main, w, if (page == 1) base else "$base/$page")
-                    if (o == null) {
-                        // aakhri page ke baad wala page nahi khulta; beech ka fail ho to batao
-                        if (page == 1 || page <= max || (total > 0 && ids.size + locked < total)) bad.add(page)
-                        if (page < max) { page++; continue }
-                        break
-                    }
+                    if (o == null) { bad.add(page); page++; continue }
                     max = maxOf(max, o.getInt("max"))
                     locked += o.getInt("locked")
                     if (page == 1) { total = o.getInt("total"); if (o.getString("name").isNotEmpty()) name = o.getString("name") }
                     val v = o.getJSONArray("v")
-                    val sign = (0 until v.length()).joinToString { v.getJSONObject(it).getString("u") }
-                    if (v.length() == 0 && o.getInt("locked") == 0) break
-                    if (v.length() > 0 && sign == prev) { locked -= o.getInt("locked"); break }
-                    prev = sign
                     val before = ids.size
                     for (i in 0 until v.length()) {
                         val link = v.getJSONObject(i).getString("u")
@@ -213,7 +210,6 @@ object FavSync {
                     }
                     counts.add(ids.size - before)
                     log(c, "Page $page: ${ids.size - before} nayi, playlist me ab tak ${ids.size}" + if (total > 0) "/$total" else "")
-                    if (ids.size == before && o.getInt("locked") == 0) break
                     page++
                 }
                 var line = "$name: ${ids.size}" + (if (total > 0) "/$total" else "") + " mili"
@@ -256,10 +252,17 @@ object FavSync {
             (same[key(title)] ?: 0) > 1 -> "[$id] $title"
             else -> title
         }
+        fun vid(u: String) = u.trimEnd('/').substringAfterLast('-')
+        val saved = hist.filter { it.state == "done" }.map { vid(it.url) }.toHashSet()
+        var byName = 0
+        var byHist = 0
         val fresh = found.entries.filter {
-            key(nameOf(it.key, it.value.second)) !in have && it.value.first !in busy
+            if (key(nameOf(it.key, it.value.second)) in have) byName++
+            else if (vid(it.value.first) in saved) byHist++
+            key(nameOf(it.key, it.value.second)) !in have && vid(it.value.first) !in saved && it.value.first !in busy
         }
         val out = ArrayList(scan.lines)
+        out.add("Pehle se saved: naam se $byName, server history se $byHist")
         out.add("Kul alag videos: ${found.size}, HF par nahi: ${fresh.size}")
         val why = ArrayList<String>()
         for (e in fresh) {
