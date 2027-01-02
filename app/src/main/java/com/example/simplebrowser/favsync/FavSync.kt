@@ -14,7 +14,7 @@ import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** xHamster favourites -> HF2 (server khud download karta hai; Telegram summary bhi server bhejta hai). */
+/** xHamster favourites -> HF (server khud download karta hai; Telegram summary bhi server bhejta hai). */
 object FavSync {
     private const val K_ON = "fav_on"
     private const val K_URL = "fav_url"
@@ -29,7 +29,7 @@ object FavSync {
     fun on(c: Context) = DlSettings.getBool(c, K_ON, false)
 
     fun folder(c: Context) =
-        if (ServerSync.store(c) == "hf2" && ServerSync.path(c) != "/") ServerSync.path(c) else "/xHamster"
+        if (ServerSync.store(c) == "hf" && ServerSync.path(c) != "/") ServerSync.path(c) else "/xHamster"
 
     private fun pending(c: Context) = PendingIntent.getBroadcast(c, 7301,
         Intent(c, FavSyncReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -56,7 +56,7 @@ object FavSync {
         val c = t.applicationContext
         val items = arrayOf(if (on(c)) "Auto save: ON (band karo)" else "Auto save: OFF (chalu karo)",
             "Sirf jaanch (kuch download nahi)", "Abhi save karo")
-        val d = AlertDialog.Builder(t).setTitle("⭐ Favourites → HF2 " + folder(c))
+        val d = AlertDialog.Builder(t).setTitle("⭐ Favourites → HF " + folder(c))
             .setItems(items) { _, i ->
                 if (i == 0) {
                     DlSettings.setBool(c, K_ON, !on(c)); arm(c)
@@ -147,15 +147,15 @@ object FavSync {
         if (DlSettings.getStr(c, ServerSync.K_USER, "").isEmpty()) return "Server settings me login daalo"
         val found = scan(c)
         val dir = folder(c)
-        if (!preview) ServerSync.mkdir(c, "hf2", dir)
-        val have = ServerSync.fileNames(c, "hf2", dir).map { key(it) }.toHashSet()
+        if (!preview) ServerSync.mkdir(c, "hf", dir)
+        val have = ServerSync.fileNames(c, "hf", dir).map { key(it) }.toHashSet()
         val busy = ServerSync.history(c).filter { it.state in listOf("queued", "running", "paused") }
             .map { it.name }.map { key(it) }.toHashSet()
         val fresh = found.entries.filter {
             val k = key(it.value.second.ifEmpty { "video " + it.key })
             k !in have && k !in busy
         }
-        if (preview) return "Favourites: ${found.size}, HF2 par nahi: ${fresh.size}"
+        if (preview) return "Favourites: ${found.size}, HF par nahi: ${fresh.size}"
         var sent = 0
         var failed = 0
         for (e in fresh.take(PER_RUN)) {

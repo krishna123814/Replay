@@ -222,7 +222,7 @@ object DlUi {
             col.addView(pick)
 
             val fav = Button(t)
-            fav.text = "⭐ Favourites auto save (HF2)"
+            fav.text = "⭐ Favourites auto save (HF)"
             fav.isAllCaps = false
             fav.setOnClickListener { saveLogin(); com.example.simplebrowser.favsync.FavSync.dialog(t, overlay) }
             col.addView(fav)

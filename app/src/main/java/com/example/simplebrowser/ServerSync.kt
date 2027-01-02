@@ -893,14 +893,14 @@ object ServerSync {
         "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
 
     /** Sirf subfolders ke naam. Error par IOException. */
-    /** Auto save: ek video HF2 par. Queue bhari ho (429) to ruk ke dobara. */
+    /** Auto save: ek video HF par. Queue bhari ho (429) to ruk ke dobara. */
     fun sendToHf2(ctx: Context, path: String, spec: DlSpec): Boolean {
         val app = ctx.applicationContext
         var tries = 0
         while (true) {
             try {
-                val id = postOne(app, "hf2", path, spec, 0, "skip")
-                histAdd(app, id, spec.name, spec.url, "hf2", path, 0)
+                val id = postOne(app, "hf", path, spec, 0, "skip")
+                histAdd(app, id, spec.name, spec.url, "hf", path, 0)
                 return true
             } catch (e: HttpErr) {
                 if (e.code != 429 || ++tries > 60) return false
@@ -918,7 +918,7 @@ object ServerSync {
         val dirs = ArrayList<String>()
         client(ctx).newCall(req).execute().use { r ->
             if (r.code == 404) return files
-            if (!r.isSuccessful) throw IOException("HF2 folder nahi padha: HTTP ${r.code}")
+            if (!r.isSuccessful) throw IOException("HF folder nahi padha: HTTP ${r.code}")
             val p = Xml.newPullParser()
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
             p.setInput(r.body!!.byteStream(), null)
