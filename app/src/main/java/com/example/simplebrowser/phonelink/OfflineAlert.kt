@@ -25,7 +25,7 @@ object OfflineAlert {
     private fun dir(c: Context) = File(c.applicationContext.filesDir, "offalert").apply { mkdirs() }
 
     fun add(c: Context, text: String) {
-        File(dir(c), "${System.currentTimeMillis()}_${System.nanoTime()}.txt").writeText(text.take(1000))
+        File(dir(c), "${System.currentTimeMillis()}_${System.nanoTime()}.txt").writeText(text.take(4000))
         val req = OneTimeWorkRequestBuilder<OfflineAlertWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)

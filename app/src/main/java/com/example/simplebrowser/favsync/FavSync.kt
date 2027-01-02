@@ -89,20 +89,41 @@ object FavSync {
       document.querySelectorAll('body *').forEach(function(e){
         if(e.children.length===0 && /not available in your country/i.test(e.textContent))locked++
       });
-      var h=document.querySelector('h1'), t=h?h.parentElement.textContent.trim():'', m=t.match(/(\d+)\s*$/);
+      var m=document.body.innerText.match(/My\s*\/\s*Favorites\s+(.{1,60}?)\s+(\d{1,5})\b/);
+      var bottom=window.innerHeight+window.pageYOffset>=document.documentElement.scrollHeight-200;
+      window.scrollBy(0,1500); window.dispatchEvent(new Event('scroll'));
       return JSON.stringify({at:location.pathname,v:v,pl:pl,max:max,locked:locked,
-        name:h?h.textContent.replace(/\d+\s*$/,'').trim():'',total:m?parseInt(m[1],10):0})
+        bottom:bottom,name:m?m[1].trim():'',total:m?parseInt(m[2],10):0})
     })()"""
+
+    private val buf = StringBuilder()
+
+    /** Poora record jama hota hai, aakhir me ek hi message. */
+    @Synchronized fun log(c: Context, line: String) {
+        val t = java.text.SimpleDateFormat("mm:ss", java.util.Locale.US).format(java.util.Date())
+        buf.append(t).append(' ').append(line.take(200)).append('\n')
+    }
+
+    @Synchronized fun flush(c: Context) {
+        if (buf.isEmpty()) return
+        var text = "⭐ Favourites report + log\n$buf"
+        if (text.length > 3900) text = text.take(1200) + "\n… (beech ki lines kati) …\n" + text.takeLast(2600)
+        try { OfflineAlert.add(c, text) } catch (_: Throwable) { }
+        buf.setLength(0)
+    }
 
     private class Scan(val videos: LinkedHashMap<String, Pair<String, String>>, val lines: List<String>)
 
     /** Page kholo aur videos ki ginti tikne tak ruko. Na khule to null. */
-    private fun load(main: Handler, web: WebView, url: String): JSONObject? {
-        repeat(2) {
+    private fun load(c: Context, main: Handler, web: WebView, url: String): JSONObject? {
+        val short = url.substringAfter("/my/favorites/")
+        repeat(2) { attempt ->
+            var seen = "page se jawab nahi"
             main.post { web.loadUrl(url) }
             Thread.sleep(3000)
             var last = -1
-            for (t in 0 until 18) {
+            var same = 0
+            for (t in 0 until 40) {
                 Thread.sleep(1500)
                 val latch = CountDownLatch(1)
                 var res = ""
@@ -118,10 +139,14 @@ object FavSync {
                 val at = o.optString("at").trimEnd('/')
                 if (at.isNotEmpty() && !at.startsWith("/my/")) throw Exception("login nahi hai, ek baar browser me login karo")
                 if (at != want && !(want.endsWith("/1") && at == want.dropLast(2))) continue
+                seen = "at=$at videos=${o.getJSONArray("v").length()} locked=${o.getInt("locked")} pages=${o.getInt("max")} neeche=${o.optBoolean("bottom")}"
                 val n = o.getJSONArray("v").length() + o.getInt("locked") + o.getJSONArray("pl").length()
-                if (n > 0 && n == last) return o
+                same = if (n == last) same + 1 else 0
                 last = n
+                // neeche tak pahunch gaye aur ginti 3 baar se tiki hai
+                if (n > 0 && same >= 3 && (o.optBoolean("bottom") || t > 30)) { return o }
             }
+            log(c, "Nahi khula: $short, aakhri haal: $seen")
         }
         return null
     }
@@ -138,8 +163,8 @@ object FavSync {
                 settings.domStorageEnabled = true
                 settings.userAgentString = PopupLogin.cleanUa(c)
                 measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(4000, View.MeasureSpec.EXACTLY))
-                layout(0, 0, 1080, 4000)
+                    View.MeasureSpec.makeMeasureSpec(12000, View.MeasureSpec.EXACTLY))
+                layout(0, 0, 1080, 12000)
                 webViewClient = WebViewClient()
             }
             ready.countDown()
@@ -149,22 +174,36 @@ object FavSync {
         try {
             ready.await(20, TimeUnit.SECONDS)
             val w = web ?: throw Exception("WebView nahi bana")
-            val home = load(main, w, DlSettings.getStr(c, K_URL, DEF_URL)) ?: throw Exception("favourites page load nahi hua")
+            val home = load(c, main, w, DlSettings.getStr(c, K_URL, DEF_URL)) ?: throw Exception("favourites page load nahi hua")
             val pl = home.getJSONArray("pl")
             val lists = (0 until pl.length()).map { pl.getString(it) }.distinct()
             if (lists.isEmpty()) throw Exception("koi playlist nahi mili (page ka design alag ho sakta hai)")
-            for (base in lists) {
+            log(c, "${lists.size} playlist mili")
+            for ((li, base) in lists.withIndex()) {
+                log(c, "▶ Playlist ${li + 1}/${lists.size}: ${base.substringAfterLast('/').substringAfter('-')}")
                 var page = 1; var max = 1; var total = 0; var locked = 0
                 var name = base.substringAfterLast('/').substringAfter('-')
                 val ids = HashSet<String>()
                 val bad = ArrayList<Int>()
-                while (page <= max && page <= 100) {
-                    val o = load(main, w, if (page == 1) base else "$base/$page")
-                    if (o == null) { bad.add(page); page++; continue }
+                var prev = ""
+                val counts = ArrayList<Int>()
+                while (page <= 100) {
+                    val o = load(c, main, w, if (page == 1) base else "$base/$page")
+                    if (o == null) {
+                        // aakhri page ke baad wala page nahi khulta; beech ka fail ho to batao
+                        if (page == 1 || page <= max || (total > 0 && ids.size + locked < total)) bad.add(page)
+                        if (page < max) { page++; continue }
+                        break
+                    }
                     max = maxOf(max, o.getInt("max"))
                     locked += o.getInt("locked")
                     if (page == 1) { total = o.getInt("total"); if (o.getString("name").isNotEmpty()) name = o.getString("name") }
                     val v = o.getJSONArray("v")
+                    val sign = (0 until v.length()).joinToString { v.getJSONObject(it).getString("u") }
+                    if (v.length() == 0 && o.getInt("locked") == 0) break
+                    if (v.length() > 0 && sign == prev) { locked -= o.getInt("locked"); break }
+                    prev = sign
+                    val before = ids.size
                     for (i in 0 until v.length()) {
                         val link = v.getJSONObject(i).getString("u")
                         val id = link.substringAfterLast('-')
@@ -172,9 +211,13 @@ object FavSync {
                         val title = v.getJSONObject(i).optString("t").replace(Regex("[\\\\/:*?\"<>|\\s]+"), " ").trim().take(80)
                         if (title.length >= (found[id]?.second?.length ?: 0)) found[id] = link to title
                     }
+                    counts.add(ids.size - before)
+                    log(c, "Page $page: ${ids.size - before} nayi, playlist me ab tak ${ids.size}" + if (total > 0) "/$total" else "")
+                    if (ids.size == before && o.getInt("locked") == 0) break
                     page++
                 }
                 var line = "$name: ${ids.size}" + (if (total > 0) "/$total" else "") + " mili"
+                line += "\n  • ${counts.size} page padhe, har page par: ${counts.joinToString()}"
                 if (locked > 0) line += "\n  • $locked: aapke desh me available nahi (locked)"
                 if (bad.isNotEmpty()) line += "\n  • page ${bad.joinToString()} load nahi hua (net / site)"
                 val rest = total - ids.size - locked
@@ -188,33 +231,23 @@ object FavSync {
         return Scan(found, lines)
     }
 
-    /** Lamba report Telegram par tukdon me (ek alert 1000 akshar tak). */
-    private fun report(c: Context, text: String) {
-        var part = ""
-        for (l in text.split("\n")) {
-            if (part.length + l.length > 900) { alertPlain(c, part); part = "" }
-            part += l.take(800) + "\n"
-        }
-        if (part.isNotBlank()) alertPlain(c, part)
-    }
-
-    private fun alertPlain(c: Context, text: String) {
-        try { OfflineAlert.add(c, "⭐ Favourites report\n$text") } catch (_: Throwable) { }
-    }
-
     /** Blocking. Notification ke liye ek line lautata hai. */
     fun run(c: Context, preview: Boolean): String {
         if (DlSettings.getStr(c, ServerSync.K_USER, "").isEmpty()) return "Server settings me login daalo".also { alert(c, it) }
+        log(c, "=== Shuru: " + (if (preview) "sirf jaanch" else "save") + " ===")
         val scan = scan(c)
         val found = scan.videos
         val dir = folder(c)
         if (!preview) ServerSync.mkdir(c, "hf", dir)
+        log(c, "HF folder $dir padh raha")
         val files = ServerSync.fileNames(c, "hf", dir)
         val have = files.map { key(it) }.toHashSet()
+        log(c, "HF par ${files.size} file. Server ki download list le raha")
         val refreshed = CountDownLatch(1)
         ServerSync.refreshServer(c) { refreshed.countDown() }
         refreshed.await(20, TimeUnit.SECONDS)
         val hist = ServerSync.history(c)
+        log(c, "Server history: " + hist.groupingBy { it.state }.eachCount().entries.joinToString { "${it.key}=${it.value}" }.ifEmpty { "khali" })
         val busy = hist.filter { it.state in listOf("queued", "running", "paused") }.map { it.url }.toHashSet()
         // Ek jaise title wali videos ko ID se pehchano
         val same = found.values.groupingBy { key(it.second) }.eachCount()
@@ -242,6 +275,7 @@ object FavSync {
                 val name = nameOf(e.key, title)
                 val cookie = CookieManager.getInstance().getCookie(link) ?: ""
                 val err = ServerSync.sendToHf2(c, dir, DlSpec(link, cookie, PopupLogin.cleanUa(c), link, name, ""))
+                
                 if (err == null) sent++ else why.add("• ${name.take(50)}: server ko nahi gayi, $err")
             }
             result = "$sent server ko bheji, ${(fresh.size - sent).coerceAtLeast(0)} baaki"
@@ -252,7 +286,9 @@ object FavSync {
             out.addAll(why.take(40))
             if (why.size > 40) out.add("…aur ${why.size - 40}")
         }
-        report(c, out.joinToString("\n"))
+        log(c, "=== Nateeja ===")
+        out.forEach { buf.append(it.take(200)).append('\n') }
+        flush(c)
         return result
     }
 }
@@ -287,7 +323,8 @@ class FavSyncService : Service() {
             val msg = try { FavSync.run(applicationContext, preview) }
                 catch (e: Throwable) {
                     val why = "Nahi ho paya: " + (e.message ?: e.javaClass.simpleName)
-                    FavSync.alert(applicationContext, why)
+                    FavSync.log(applicationContext, "❌ Yahan ruka: $why")
+                    FavSync.flush(applicationContext)
                     why
                 }
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(7303, note(msg, false))
